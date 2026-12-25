@@ -1,5 +1,8 @@
+import { get } from 'svelte/store'
+
 import type { VideoChapter, VideoSource, VideoSourceRequest, VideoSubtitleTrack } from '#lib/videoSource'
 
+import { settings } from '#lib/modules/settings/settings'
 import { registerVideoSourceResolver } from '#lib/videoSource'
 
 const SERVERS = ['flow', 'kitty', 'yuri', 'zuri', 'buzz'] as const
@@ -7,17 +10,93 @@ type AniFlowAudio = 'sub' | 'dub'
 
 const REQUEST_TIMEOUT_MS = 15_000
 
-const LANGUAGE_CODES: Record<string, string> = {
-  english: 'en',
-  spanish: 'es',
-  french: 'fr',
-  german: 'de',
-  italian: 'it',
-  portuguese: 'pt',
-  polish: 'pl',
-  russian: 'ru',
-  arabic: 'ar',
-  japanese: 'ja'
+// Hayase matches subtitle tracks against $settings.subtitleLanguage, whose
+// values are the 3-letter keys of `languageCodes` in
+// src/lib/modules/settings/util.ts (eng, spa, fre, ger, …). AniFlow labels
+// tracks with English names ("English") or 2-letter codes ("en"), so map
+// both onto those keys. Note Hayase's Indonesian key is `idn`, not `ind`.
+const LANGUAGE_NAME_CODES: Record<string, string> = {
+  english: 'eng',
+  spanish: 'spa',
+  french: 'fre',
+  german: 'ger',
+  italian: 'ita',
+  portuguese: 'por',
+  polish: 'pol',
+  russian: 'rus',
+  arabic: 'ara',
+  japanese: 'jpn',
+  chinese: 'chi',
+  korean: 'kor',
+  thai: 'tha',
+  indonesian: 'idn',
+  hindi: 'hin',
+  dutch: 'dut',
+  turkish: 'tur',
+  vietnamese: 'vie',
+  ukrainian: 'ukr',
+  czech: 'cze',
+  greek: 'gre',
+  hungarian: 'hun',
+  romanian: 'rum',
+  swedish: 'swe',
+  norwegian: 'nor',
+  danish: 'dan',
+  finnish: 'fin',
+  slovak: 'slo',
+  hebrew: 'heb',
+  bengali: 'ben',
+  persian: 'per',
+  malayalam: 'mal'
+}
+
+const LANGUAGE_TWO_LETTER_CODES: Record<string, string> = {
+  en: 'eng',
+  ja: 'jpn',
+  es: 'spa',
+  fr: 'fre',
+  de: 'ger',
+  it: 'ita',
+  pt: 'por',
+  pl: 'pol',
+  ru: 'rus',
+  ar: 'ara',
+  zh: 'chi',
+  ko: 'kor',
+  th: 'tha',
+  id: 'idn',
+  hi: 'hin',
+  nl: 'dut',
+  tr: 'tur',
+  vi: 'vie',
+  uk: 'ukr',
+  cs: 'cze',
+  el: 'gre',
+  hu: 'hun',
+  ro: 'rum',
+  sv: 'swe',
+  no: 'nor',
+  da: 'dan',
+  fi: 'fin',
+  sk: 'slo',
+  he: 'heb',
+  bn: 'ben',
+  fa: 'per',
+  ml: 'mal'
+}
+
+// ISO 639-2 codes whose bibliographic variant differs from Hayase's key;
+// any other 3-letter code passes through unchanged (see languageCode).
+const LANGUAGE_THREE_LETTER_ALIASES: Record<string, string> = {
+  fra: 'fre',
+  deu: 'ger',
+  zho: 'chi',
+  nld: 'dut',
+  ces: 'cze',
+  ell: 'gre',
+  ron: 'rum',
+  ind: 'idn',
+  fas: 'per'
 }
 
 interface AniFlowSubtitle {
@@ -90,12 +169,16 @@ function resolveBaseUrl (explicitBase?: string): string {
 
 function getAudioPreference (): AniFlowAudio {
   try {
-    const stored = globalThis.localStorage.getItem('aniflow_audio')
-    if (stored === 'dub' || stored === 'sub') return stored
+    // The resolver request carries no preferences, so read Hayase's own
+    // "Preferred Audio Language" setting (Settings → Player) directly:
+    // English audio is a dub, anything else (default Japanese) is a sub.
+    if (typeof window === 'undefined') return 'sub'
+    const audioLanguage = get(settings).audioLanguage
+    return audioLanguage === 'eng' ? 'dub' : 'sub'
   } catch {
-    // SSR, blocked storage, etc. — fall through to the default.
+    // SSR / store unavailable — fall through to the default.
+    return 'sub'
   }
-  return 'sub'
 }
 
 /** Resolve a possibly-relative proxy URL (e.g. `/api/proxy/m3u8?...`) against the AniFlow base. */
@@ -107,37 +190,70 @@ function resolveUrl (url: string, base: string): string {
   }
 }
 
-function languageCode (language: string): string {
+/**
+ * Map an AniFlow language value (English name, 2-letter code, or 3-letter
+ * code) onto Hayase's 3-letter `languageCodes` key. Returns undefined for
+ * values that cannot be mapped and are not already a 3-letter code, so the
+ * track simply omits `language` instead of emitting an unmatched code.
+ */
+function languageCode (language: string): string | undefined {
   const normalized = language.trim().toLowerCase()
-  if (LANGUAGE_CODES[normalized]) return LANGUAGE_CODES[normalized]
+  if (!normalized) return undefined
+  if (LANGUAGE_NAME_CODES[normalized]) return LANGUAGE_NAME_CODES[normalized]
   // Hosted instance labels tracks like "English (Full Subtitles [9volt])";
-  // map on the leading word so those still resolve to a BCP-47 code.
+  // map on the leading word so those still resolve to a language code.
   const leading = normalized.split(/[^a-z]/)[0] ?? ''
-  if (LANGUAGE_CODES[leading]) return LANGUAGE_CODES[leading]
-  return normalized
+  if (LANGUAGE_NAME_CODES[leading]) return LANGUAGE_NAME_CODES[leading]
+  if (LANGUAGE_TWO_LETTER_CODES[normalized]) return LANGUAGE_TWO_LETTER_CODES[normalized]
+  if (LANGUAGE_THREE_LETTER_ALIASES[normalized]) return LANGUAGE_THREE_LETTER_ALIASES[normalized]
+  if (/^[a-z]{3}$/.test(normalized)) return normalized
+  return undefined
 }
 
-function isEnglishDefault (language: string): boolean {
-  return /^english$/i.test(language.trim()) || /^english\b/i.test(language.trim())
+function subtitleLanguageCode (subtitle: AniFlowSubtitle): string | undefined {
+  return languageCode(subtitle.language ?? '') ?? languageCode(subtitle.label ?? '')
+}
+
+interface MappedSubtitle {
+  url: string
+  label?: string
+  language?: string
+  english: boolean
+  full: boolean
 }
 
 function mapSubtitles (subtitles: AniFlowSubtitle[] | undefined, base: string): VideoSubtitleTrack[] {
   if (!Array.isArray(subtitles)) return []
-  const tracks: VideoSubtitleTrack[] = []
+  const mapped: MappedSubtitle[] = []
   for (const subtitle of subtitles) {
     const rawUrl = subtitle.url
     if (!rawUrl) continue
     const label = subtitle.label ?? subtitle.language
-    const rawLanguage = subtitle.language ?? subtitle.label ?? ''
-    tracks.push({
+    const code = subtitleLanguageCode(subtitle)
+    mapped.push({
       url: resolveUrl(rawUrl, base),
       ...(label ? { label } : {}),
-      ...(rawLanguage ? { language: languageCode(rawLanguage) } : {}),
-      format: 'vtt',
-      default: isEnglishDefault(rawLanguage)
+      ...(code ? { language: code } : {}),
+      english: code === 'eng',
+      full: `${subtitle.label ?? ''} ${subtitle.language ?? ''}`.toLowerCase().includes('full')
     })
   }
-  return tracks
+
+  // Mark exactly one English track default: the "full subtitles" variant if
+  // AniFlow provides one, otherwise the first English track. Hayase's canvas
+  // subtitle path selects every flagged track in load order, so multiple
+  // defaults would race and the last-loaded would win non-deterministically.
+  // Array order is otherwise preserved as AniFlow returned it.
+  let defaultIndex = mapped.findIndex(track => track.english && track.full)
+  if (defaultIndex === -1) defaultIndex = mapped.findIndex(track => track.english)
+
+  return mapped.map((track, index) => ({
+    url: track.url,
+    ...(track.label ? { label: track.label } : {}),
+    ...(track.language ? { language: track.language } : {}),
+    format: 'vtt',
+    default: index === defaultIndex
+  }))
 }
 
 function validSegment (segment: AniFlowSkipSegment | undefined): segment is AniFlowSkipSegment & { start: number, end: number } {

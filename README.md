@@ -27,4 +27,4 @@ VITE_ANIFLOW_BASE_URL=https://your-aniflow-host.onrender.com
 > [!WARNING]
 > Vite bakes `VITE_*` variables into the client bundle at **build time**. On Render, set `VITE_ANIFLOW_BASE_URL` in the service's environment settings **before** building/deploying (changing it afterwards requires a rebuild to take effect). On Vercel/Netlify, set the same variable name in their dashboard env settings before building. Do not commit a real `.env` file — `.env` / `.env.*` are git-ignored.
 
-Audio preference: set `localStorage.setItem('aniflow_audio', 'dub')` (or `'sub'`) in the browser to switch between dub/sub; defaults to `sub`. If every `/api/play` server fails, playback falls back to the direct `/meu8/ani/{id}/{episode}/{audio}?server=flow` playlist; the sample video in `src/lib/videoSource.ts` is only used if the resolver itself returns `null`.
+Audio preference: Set Settings → Player → Preferred Audio Language to English for dubs, Japanese for subs. If every `/api/play` server fails, playback falls back to the direct `/meu8/ani/{id}/{episode}/{audio}?server=flow` playlist; the sample video in `src/lib/videoSource.ts` is only used if the resolver itself returns `null`.
