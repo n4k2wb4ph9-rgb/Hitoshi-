@@ -1,6 +1,9 @@
 import type { HandleClientError } from '@sveltejs/kit/hooks'
 
+import { registerAniFlowSource } from '#lib/aniflowSource'
 import SUPPORTS from '#lib/modules/settings/supports'
+
+registerAniFlowSource()
 
 // this is for MAL, for they don't support hash routing, so we auth to the root and then redirect to the authorize page with the data in search params
 export const init = () => {
