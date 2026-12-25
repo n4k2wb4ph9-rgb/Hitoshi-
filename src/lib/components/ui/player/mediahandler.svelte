@@ -1,0 +1,116 @@
+<script lang='ts' context='module'>
+  import { writable } from 'svelte/store'
+
+  import { server } from '#lib/modules/torrent'
+  import { goto } from '$app/navigation'
+
+  export const playEp = writable((media: Media, episode: number) => {
+    server.playEpisode(media, episode)
+    goto('/#/app/player')
+  })
+</script>
+
+<script lang='ts'>
+  import Castplayer, { activeDisplay } from './castplayer.svelte'
+  import Externalplayer from './externalplayer.svelte'
+  import Player from './player.svelte'
+
+  import type { MediaInfo } from '#lib/components/ui/player/util'
+  import type { ActivePlaybackSession } from '#lib/modules/torrent/client'
+  import type { ResolvedFile } from './resolver'
+
+  import { cover, episodes, title, type Media } from '#lib/modules/anilist'
+  import { fillerEpisodes } from '#lib/modules/extensions'
+  import { settings } from '#lib/modules/settings'
+  import { w2globby } from '#lib/modules/w2g/lobby'
+  import { getVideoSourceMimeType } from '#lib/videoSource'
+
+  export let session: ActivePlaybackSession
+  export let resolvedFiles: ResolvedFile[]
+  export let otherFiles: ResolvedFile[] = []
+
+  function fileToMediaInfo (file: ResolvedFile): MediaInfo {
+    const { source } = session
+    return {
+      file,
+      episode: Number(file.metadata.episode),
+      media: file.metadata.media,
+      mimeType: getVideoSourceMimeType(file.url, source.type),
+      crossOrigin: source.crossOrigin,
+      subtitles: source.subtitles,
+      fonts: source.fonts,
+      chapters: source.chapters,
+      session: {
+        title: title(file.metadata.media),
+        description: `Episode ${file.metadata.episode} / ${episodes(file.metadata.media) || '?'}`,
+        image: cover(file.metadata.media) ?? ''
+      }
+    }
+  }
+
+  let current = fileToMediaInfo(resolvedFiles[0]!)
+
+  $: $w2globby?.mediaIndexChanged(resolvedFiles.indexOf(current.file))
+  $: $w2globby?.on('index', index => {
+    const file = resolvedFiles[index]
+    if (file) {
+      current = fileToMediaInfo(file)
+    }
+  })
+
+  function hasNext (file: MediaInfo) {
+    return Number(file.episode) < (episodes(file.media) || 1)
+  }
+  function hasPrev (file: MediaInfo) {
+    return Number(file.episode) > 1
+  }
+  function playNext () {
+    let episode = parseInt('' + current.episode) + 1
+    if ($settings.playerSkipFiller) {
+      while (fillerEpisodes[current.media.id]?.includes(episode)) {
+        episode++
+      }
+      episode = Math.min(episode, episodes(current.media) || 1)
+    }
+    playEpisode(current.media, episode)
+  }
+  function playPrev () {
+    let episode = parseInt('' + current.episode) - 1
+    if ($settings.playerSkipFiller) {
+      while (fillerEpisodes[current.media.id]?.includes(episode)) {
+        episode--
+      }
+      episode = Math.max(1, episode)
+    }
+    playEpisode(current.media, episode)
+  }
+
+  function playEpisode (media: Media, episode: number) {
+    server.playEpisode(media, episode)
+    goto('/#/app/player')
+  }
+
+  $: $playEp = playEpisode
+
+  function selectFile (file: ResolvedFile) {
+    current = fileToMediaInfo(file)
+  }
+
+  $: next = hasNext(current)
+    ? playNext
+    : undefined
+
+  $: prev = hasPrev(current)
+    ? playPrev
+    : undefined
+</script>
+
+{#key current}
+  {#if $settings.enableExternal}
+    <Externalplayer mediaInfo={current} videoFiles={resolvedFiles} {selectFile} {prev} {next} />
+  {:else if $activeDisplay}
+    <Castplayer mediaInfo={current} videoFiles={resolvedFiles} {selectFile} {prev} {next} />
+  {:else}
+    <Player mediaInfo={current} {otherFiles} videoFiles={resolvedFiles} {selectFile} {prev} {next} />
+  {/if}
+{/key}

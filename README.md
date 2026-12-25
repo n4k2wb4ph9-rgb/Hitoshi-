@@ -1,11 +1,17 @@
-<div align="center">
+# Interface
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+This repository contains the interface components and related code for the Hayase project.
 
-  <h1>Built with AI Studio</h2>
+## **Building and Development**
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+Requires `Node 20` or above and `pnpm`. VSCode is recommended.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+```js
+pnpm i // to install
+pnpm run dev // to develop
+pnpm run build // to build
+pnpm run sync && pnpm run lint && pnpm run gql:check && pnpm run check // to test
+```
 
-</div>
+> [!IMPORTANT]
+> The developer(s) of this application does not have any affiliation with the content providers available, and this application hosts zero content.

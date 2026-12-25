@@ -1,0 +1,94 @@
+{
+  "extends": "$app/tsconfig",
+  "compilerOptions": {
+    "paths": {
+      "#lib": [
+        "./src/lib"
+      ],
+      "#lib/*": [
+        "./src/lib/*"
+      ]
+    },
+    "target": "ESNext",
+    "module": "esnext",
+    "lib": [
+      "esnext",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "allowJs": true,
+    "checkJs": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "sourceMap": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "emitDeclarationOnly": true,
+    "noImplicitAny": true,
+    "strictNullChecks": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "noUncheckedIndexedAccess": true,
+    "declaration": true,
+    "alwaysStrict": true,
+    "strict": true,
+    "noEmit": false,
+    "outDir": "./dist",
+    "maxNodeModuleJsDepth": 3,
+    "allowSyntheticDefaultImports": true,
+    "noUncheckedSideEffectImports": false,
+    "composite": true,
+    "plugins": [
+      {
+        "name": "gql.tada/ts-plugin",
+        "schemas": [
+          {
+            "name": "anilist",
+            "schema": "https://graphql.anilist.co",
+            "tadaOutputLocation": "./src/lib/modules/anilist/graphql-env.d.ts",
+            "tadaTurboLocation": "./src/lib/modules/anilist/graphql-turbo.d.ts"
+          },
+          {
+            "name": "animethemes",
+            "schema": {
+              "url": "https://rs.animethemes.moe/graphql",
+              "headers": {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+              }
+            },
+            "tadaOutputLocation": "./src/lib/modules/animethemes/graphql-env.d.ts",
+            "tadaTurboLocation": "./src/lib/modules/animethemes/graphql-turbo.d.ts"
+          }
+        ],
+        "shouldCheckForColocatedFragments": false,
+        "trackFieldUsage": false
+      }
+    ],
+    "typeRoots": [
+      "./src/types",
+      "./node_modules/@types"
+    ],
+    "types": [
+      "audioworklet"
+    ]
+  },
+  "typeAcquisition": {
+    "enable": false
+  },
+  "files": [],
+  "include": [
+    "src/**/*.js",
+    "src/**/*.cjs",
+    "src/**/*.ts",
+    "src/**/*.d.ts",
+    "src/**/*.json",
+    "src/**/*.svelte",
+    "src/patches/debug.ts"
+  ],
+  "exclude": [
+    "../node_modules/**",
+    "src/service-worker"
+  ]
+}
