@@ -75,7 +75,20 @@ function formatArgs (args) {
  *
  * @api public
  */
-exports.log = console.log || console.debug  || (() => {})
+// Hayase log capture (src/lib/logCapture.ts) registers __hayaseDebugLog on
+// globalThis. When present it receives (namespace, args), buffers the entry,
+// emits the original console output itself, and returns true to signal the
+// message is handled here — preventing double-capture via the wrapped
+// console.log. When absent (capture not installed), fall back to console.
+exports.log = function (...args) {
+  const hook = globalThis.__hayaseDebugLog
+  if (typeof hook === 'function') {
+    try {
+      if (hook(this?.namespace ?? 'debug', args) === true) return
+    } catch {}
+  }
+  ;(console.log || console.debug || (() => {})).apply(this, args)
+}
 
 /**
  * Save `namespaces`.

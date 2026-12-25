@@ -74,7 +74,17 @@ const browserNative: Native = {
     }
   },
   setAngle: async () => undefined,
-  getLogs: async () => '',
+  // Web fork: return the in-app captured log buffer (see #lib/logCapture)
+  // instead of the upstream native file log. Dynamic import avoids a
+  // module cycle (logCapture → settings → native).
+  getLogs: async () => {
+    try {
+      const { formatCapturedLogs, getCapturedLogs } = await import('#lib/logCapture')
+      return formatCapturedLogs(getCapturedLogs())
+    } catch {
+      return ''
+    }
+  },
   getDeviceInfo: async () => ({ platform: 'web', userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '' }),
   openUIDevtools: async () => undefined,
   openTorrentDevtools: async () => undefined,

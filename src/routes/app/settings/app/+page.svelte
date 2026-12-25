@@ -5,6 +5,7 @@
   import { Button } from '#lib/components/ui/button'
   import { SingleCombo } from '#lib/components/ui/combobox'
   import { Switch } from '#lib/components/ui/switch'
+  import { formatCapturedLogs, getCapturedLogs } from '#lib/logCapture'
   import urqlClient, { storage } from '#lib/modules/anilist/urql-client'
   import native from '#lib/modules/native'
   import { settings, SUPPORTS, debug } from '#lib/modules/settings'
@@ -19,9 +20,17 @@
 
   async function copyLogs () {
     try {
-      await saveFile(await native.getLogs(), 'hayase-logs', 'ansi')
-      toast.success('Copied to clipboard', {
-        description: 'Copied log contents to clipboard'
+      const entries = getCapturedLogs()
+      if (!entries.length) {
+        toast.error('No logs captured', {
+          description: 'Enable a Logging Level above (Interface or All), reproduce the issue, then try again.',
+          duration: 15_000
+        })
+        return
+      }
+      await navigator.clipboard.writeText(formatCapturedLogs(entries))
+      toast.success(`Copied ${entries.length} log entries`, {
+        description: 'Captured in-app logs copied to clipboard'
       })
     } catch (error) {
       const err = error as Error
@@ -88,7 +97,7 @@
 </div>
 
 <div class='font-weight-bold text-xl font-bold'>Debug Settings</div>
-<SettingCard title='Logging Levels' description='Enable logging of specific parts of the app. These logs are saved to %appdata$/Hayase/logs/main.log or ~/config/Hayase/logs/main.log.'>
+<SettingCard title='Logging Levels' description='Enable logging of specific parts of the app. Enabled output is captured in-app (Debug page / Log Output below) for this browser session.'>
   <SingleCombo bind:value={$debug} items={debugOpts} class='w-32 shrink-0 border-input border' />
 </SettingCard>
 
@@ -102,11 +111,11 @@
   </SettingCard>
 {/if}
 
-{#if !SUPPORTS.isAndroid && !SUPPORTS.isIOS}
-  <SettingCard title='Log Output' description='Save debug logs to a file. Once you enable a logging level you can use this to quickly copy the created logs to clipboard instead of navigating to the log file in directories.'>
-    <Button on:click={copyLogs} class='btn btn-primary font-bold'>Copy To Clipboard</Button>
-  </SettingCard>
+<SettingCard title='Log Output' description='Copy captured in-app logs to the clipboard. Enable a Logging Level above first, reproduce the issue, then copy — secrets are redacted before capture. For filtering and download, open the Debug page.'>
+  <Button on:click={copyLogs} class='btn btn-primary font-bold'>Copy To Clipboard</Button>
+</SettingCard>
 
+{#if !SUPPORTS.isAndroid && !SUPPORTS.isIOS}
   <SettingCard title='Open UI Devtools' description="Open devtools for the UI process, this allows to inspect media playback information, rendering performance and more. DO NOT PASTE ANY CODE IN THERE, YOU'RE LIKELY BEING SCAMMED IF SOMEONE TELLS YOU TO!">
     <Button on:click={native.openUIDevtools} class='btn btn-primary font-bold'>Open Devtools</Button>
   </SettingCard>

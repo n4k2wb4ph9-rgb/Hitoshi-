@@ -1,8 +1,10 @@
 import type { HandleClientError } from '@sveltejs/kit/hooks'
 
 import { registerAniFlowSource } from '#lib/aniflowSource'
+import { installLogCapture } from '#lib/logCapture'
 import SUPPORTS from '#lib/modules/settings/supports'
 
+installLogCapture()
 registerAniFlowSource()
 
 // this is for MAL, for they don't support hash routing, so we auth to the root and then redirect to the authorize page with the data in search params

@@ -95,6 +95,8 @@ interface MALAnimeListItem {
   }
 }
 
+const MAL_PKCE_STORAGE_KEY = 'mal-oauth-pkce'
+
 const ENDPOINTS = {
   API_BASE: 'https://api.myanimelist.net/v2',
   API_OAUTH: 'https://myanimelist.net/v1/oauth2/token',
@@ -191,7 +193,11 @@ export default new class MALSync {
         body = undefined
       }
 
-      if (SUPPORTS.isIOS) url = url.toString().replace(/^https/, 'cors')
+      // The cors:// scheme is handled by the upstream native iOS shell's
+      // WebView. In the web fork the native layer is always the browser
+      // (native.isApp === 'browser'), where fetch('cors://…') is invalid —
+      // so iOS Safari must keep the https URL.
+      if (SUPPORTS.isIOS && native.isApp !== 'browser') url = url.toString().replace(/^https/, 'cors')
 
       const res = await fetch(url, {
         method,
@@ -275,9 +281,54 @@ export default new class MALSync {
     const state = crypto.randomUUID().replaceAll('-', '')
     const challenge = (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', '')
 
+    // Follow-up (intentionally NOT changed here): deriving redirect_uri
+    // from window.location.origin only works with a user-owned MAL client
+    // ID registered MAL-side for this fork's origin (Settings → Accounts).
+    // The bundled default client is presumably registered for hayase.app,
+    // so origin-deriving here would break the default-client flow. Land
+    // that change gated on a custom client ID plus captured evidence
+    // from the [MAL OAuth] logs below.
     const redirect = SUPPORTS.isIOS ? 'hayase://authorize/' : dev ? 'http://localhost:7344' : 'https://hayase.app'
+    const redirectBranch = SUPPORTS.isIOS ? 'ios-custom-scheme' : dev ? 'dev' : 'prod'
 
-    const { code } = await native.authMAL(`${ENDPOINTS.API_AUTHORIZE}?response_type=code&client_id=${clientID}&state=${state}&code_challenge=${challenge}&code_challenge_method=plain&redirect_uri=${redirect}`)
+    // Persist PKCE verifier + state so they survive the popup round-trip
+    // even if the opener context is reloaded or evicted (mobile browsers).
+    try {
+      globalThis.sessionStorage?.setItem(MAL_PKCE_STORAGE_KEY, JSON.stringify({ state, verifier: challenge, createdAt: Date.now() }))
+    } catch {}
+
+    console.info(`[MAL OAuth] login start redirect_uri=${redirect} branch=${redirectBranch} isIOS=${SUPPORTS.isIOS} challenge_len=${challenge.length} state_len=${state.length}`)
+
+    const authorizeUrl = `${ENDPOINTS.API_AUTHORIZE}?response_type=code&client_id=${clientID}&state=${state}&code_challenge=${challenge}&code_challenge_method=plain&redirect_uri=${redirect}`
+
+    let code: string
+    let returnedState: string | undefined
+    try {
+      ({ code, state: returnedState } = await native.authMAL(authorizeUrl))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      console.error(`[MAL OAuth] authMAL rejected outcome=timeout-or-popup-closed error=${message}`)
+      throw error
+    }
+    console.info(`[MAL OAuth] authMAL resolved code_present=${!!code} code_len=${code?.length ?? 0} state_present=${!!returnedState} state_matches=${returnedState === state}`)
+
+    // Prefer the persisted verifier when its state matches this attempt;
+    // fall back to the in-memory local. Either way it is single-use.
+    let verifier = challenge
+    try {
+      const raw = globalThis.sessionStorage?.getItem(MAL_PKCE_STORAGE_KEY)
+      const stored = raw ? JSON.parse(raw) as { state?: string, verifier?: string } : undefined
+      if (stored?.verifier && stored.state === state) {
+        verifier = stored.verifier
+      } else if (stored) {
+        console.warn('[MAL OAuth] persisted PKCE state mismatch; using in-memory verifier')
+      }
+    } catch {}
+    try {
+      globalThis.sessionStorage?.removeItem(MAL_PKCE_STORAGE_KEY)
+    } catch {}
+
+    console.info(`[MAL OAuth] token request dispatch endpoint=${ENDPOINTS.API_OAUTH} keys=client_id,grant_type,code,code_verifier,redirect_uri code_len=${code?.length ?? 0} verifier_len=${verifier.length} redirect_uri=${redirect}`)
 
     const data = await this._post<MALOAuth>(
       ENDPOINTS.API_OAUTH,
@@ -285,16 +336,19 @@ export default new class MALSync {
         client_id: clientID,
         grant_type: 'authorization_code',
         code,
-        code_verifier: challenge,
+        code_verifier: verifier,
         redirect_uri: redirect
       }
     )
 
     if ('access_token' in data) {
+      console.info(`[MAL OAuth] token exchange success token_type=${data.token_type} expires_in=${data.expires_in} has_access_token=true has_refresh_token=${!!data.refresh_token}`)
       this.auth.set({
         ...data,
         created_at: Math.floor(Date.now() / 1000)
       })
+    } else {
+      console.error(`[MAL OAuth] token exchange failed error=${'error' in data ? data.error : 'missing_access_token'}`)
     }
   }
 

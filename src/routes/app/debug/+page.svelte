@@ -6,6 +6,7 @@
   import SettingCard from '#lib/components/SettingCard.svelte'
   import { Button } from '#lib/components/ui/button'
   import * as Table from '#lib/components/ui/table'
+  import { clearCapturedLogs, formatCapturedLogs, getCapturedLogs, isLogCaptureEnabled, type LogEntry, type LogLevel } from '#lib/logCapture'
   import native from '#lib/modules/native'
   import { settings, SUPPORTS } from '#lib/modules/settings'
   import { server } from '#lib/modules/torrent'
@@ -42,8 +43,83 @@
   }
 
   async function logs () {
-    const logs = await native.getLogs()
-    await saveFile(logs, 'hayase-logs', 'ansi')
+    const entries = getCapturedLogs()
+    if (!entries.length) throw new Error('No logs captured — enable Logging Levels (Interface or All) in Settings → App, reproduce the issue, then try again.')
+    await saveFile(formatCapturedLogs(entries), 'hayase-logs', 'txt')
+    toast.success(`Saved ${entries.length} log entries`, {
+      description: 'Captured in-app logs downloaded as hayase-logs.txt'
+    })
+  }
+
+  const LOG_LEVELS: LogLevel[] = ['error', 'warn', 'info', 'log', 'debug']
+
+  const LEVEL_CLASSES: Record<LogLevel, string> = {
+    error: 'bg-red-500/10 text-red-400',
+    warn: 'bg-amber-500/10 text-amber-400',
+    info: 'bg-blue-500/10 text-blue-400',
+    log: 'bg-green-500/10 text-green-400',
+    debug: 'bg-muted text-muted-foreground'
+  }
+
+  let capturedEntries: LogEntry[] = getCapturedLogs()
+  let captureEnabled = isLogCaptureEnabled()
+  let levelFilter: 'all' | LogLevel = 'all'
+  let namespaceFilter = ''
+
+  function filterEntries (list: LogEntry[]): LogEntry[] {
+    const namespace = namespaceFilter.trim().toLowerCase()
+    return list.filter(entry =>
+      (levelFilter === 'all' || entry.level === levelFilter) &&
+        (!namespace || entry.namespace.toLowerCase().includes(namespace))
+    )
+  }
+
+  $: filteredEntries = filterEntries(capturedEntries)
+
+  function refreshLogs () {
+    capturedEntries = getCapturedLogs()
+    captureEnabled = isLogCaptureEnabled()
+  }
+
+  async function copyCapturedLogs () {
+    refreshLogs()
+    const visible = filterEntries(capturedEntries)
+    try {
+      if (!visible.length) throw new Error('No captured logs to copy — enable Logging Levels (Interface or All) in Settings → App, reproduce the issue, then Refresh.')
+      await navigator.clipboard.writeText(formatCapturedLogs(visible))
+      toast.success(`Copied ${visible.length} log entries`, {
+        description: 'Filtered captured logs copied to clipboard'
+      })
+    } catch (error) {
+      toast.error('Failed to copy logs!', {
+        description: (error as Error).message,
+        duration: 15_000
+      })
+    }
+  }
+
+  async function downloadCapturedLogs () {
+    refreshLogs()
+    const visible = filterEntries(capturedEntries)
+    if (!visible.length) throw new Error('No captured logs to download — enable Logging Levels (Interface or All) in Settings → App, reproduce the issue, then Refresh.')
+    await saveFile(formatCapturedLogs(visible), 'hayase-logs', 'txt')
+    toast.success(`Saved ${visible.length} log entries`, {
+      description: 'Filtered captured logs downloaded as hayase-logs.txt'
+    })
+  }
+
+  function clearLogs () {
+    const count = capturedEntries.length
+    clearCapturedLogs()
+    capturedEntries = []
+    toast.success(`Cleared ${count} log entries`, {
+      description: 'Captured in-app logs cleared for this session'
+    })
+  }
+
+  function entryTime (timestamp: string): string {
+    const date = new Date(timestamp)
+    return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleTimeString()
   }
 
   async function settingsFile () {
@@ -349,7 +425,7 @@
   <SettingCard title='App and Device Info' description='Save app and device debug info and capabilities, such as GPU information, GPU capabilities, version information and settings to a file.'>
     <Button on:click={wrapToast(device)} class='btn btn-primary font-bold'>Save</Button>
   </SettingCard>
-  <SettingCard title='Device Logs' description='Save device logs to a file, which can be useful for debugging issues. If you want to share these logs with the developers, please make sure to check the contents of the logs before sharing, as they might contain sensitive information.'>
+  <SettingCard title='Device Logs' description='Save captured in-app logs to a file. Capture requires a Logging Level in Settings → App (Interface or All); tokens, codes and passwords are redacted before capture. If you share these logs, please check the contents first.'>
     <Button on:click={wrapToast(logs)} class='btn btn-primary font-bold'>Save</Button>
   </SettingCard>
   <SettingCard title='Settings' description='Save current settings to a file, which can be useful for debugging issues or sharing your configuration with others.'>
@@ -361,6 +437,43 @@
   <SettingCard title='Media Capabilities' description='Save media capabilities of the device, which can be useful for debugging issues with media playback. This includes information about supported codecs, DRM capabilities, and other media-related features.'>
     <Button on:click={wrapToast(media)} class='btn btn-primary font-bold'>Save</Button>
   </SettingCard>
+
+  <div class='space-y-1.5'>
+    <div class='flex flex-wrap items-center justify-between gap-2'>
+      <h3 class='text-lg font-bold'>Captured Logs</h3>
+      <span class='text-xs text-muted-foreground'>{captureEnabled ? 'Capture on — Logging Levels enabled in Settings → App' : 'Capture off — enable Logging Levels (Interface or All) in Settings → App, reproduce the issue, then Refresh'}</span>
+    </div>
+    <div class='flex flex-wrap items-center gap-2'>
+      <select aria-label='Filter by level' bind:value={levelFilter} class='rounded-md bg-muted px-2 py-1.5 text-xs'>
+        <option value='all'>All levels</option>
+        {#each LOG_LEVELS as level (level)}
+          <option value={level}>{level}</option>
+        {/each}
+      </select>
+      <input aria-label='Filter by namespace' bind:value={namespaceFilter} placeholder='Namespace contains…' class='min-w-[160px] grow rounded-md bg-muted px-2 py-1.5 text-xs' />
+      <Button on:click={refreshLogs} class='btn btn-primary font-bold'>Refresh</Button>
+      <Button disabled={!filteredEntries.length} on:click={copyCapturedLogs} class='btn btn-primary font-bold'>Copy visible</Button>
+      <Button disabled={!filteredEntries.length} on:click={wrapToast(downloadCapturedLogs)} class='btn btn-primary font-bold'>Download visible</Button>
+      <Button disabled={!capturedEntries.length} on:click={clearLogs} class='btn btn-primary font-bold'>Clear</Button>
+    </div>
+    <p class='text-xs text-muted-foreground'>{filteredEntries.length} of {capturedEntries.length} entries · secrets (tokens, codes, passwords) are redacted before capture</p>
+    {#if !filteredEntries.length}
+      <div class='rounded-md border px-4 py-6 text-center text-sm text-muted-foreground'>
+        {captureEnabled ? 'No captured logs yet — reproduce the issue, then Refresh.' : 'No captured logs — capture is off. Enable Logging Levels in Settings → App first.'}
+      </div>
+    {:else}
+      <div class='max-h-96 space-y-1 overflow-auto rounded-md border px-3 py-2 font-mono text-[11px] leading-relaxed'>
+        {#each filteredEntries as entry, i (i)}
+          <div class='flex gap-2'>
+            <span class='shrink-0 tabular-nums text-muted-foreground'>{entryTime(entry.timestamp)}</span>
+            <span class='shrink-0 rounded px-1 {LEVEL_CLASSES[entry.level]}'>{entry.level}</span>
+            <span class='shrink-0 text-muted-foreground'>{entry.namespace}</span>
+            <span class='break-all'>{entry.message}</span>
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </div>
 
   {#await mediaPromise}
     <div class='flex justify-center py-8'>
