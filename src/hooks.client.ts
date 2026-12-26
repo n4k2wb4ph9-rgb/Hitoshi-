@@ -7,9 +7,11 @@ import SUPPORTS from '#lib/modules/settings/supports'
 installLogCapture()
 registerAniFlowSource()
 
-// this is for MAL, for they don't support hash routing, so we auth to the root and then redirect to the authorize page with the data in search params
+// this is for MAL, for they don't support hash routing, so MAL redirects to the app root (default client) or to /authorize (custom client /
+// VITE_AUTH_REDIRECT) with ?code=... in the search params; rewrite either path to the hash-routed authorize page, which relays it to the
+// opener window over BroadcastChannel('hayase-auth')
 export const init = () => {
-  if (location.pathname === '/' && location.search.startsWith('?code')) history.replaceState(null, '', '/#/authorize' + location.search)
+  if ((location.pathname === '/' || location.pathname === '/authorize') && location.search.startsWith('?code')) history.replaceState(null, '', '/#/authorize' + location.search)
 }
 
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
