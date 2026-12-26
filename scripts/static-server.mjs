@@ -47,7 +47,68 @@ function safeJoin(base, reqPath) {
   return joined
 }
 
+// Same-origin proxy for MAL in the browser web fork. Browsers (notably
+// iOS Safari) reject the cross-origin fetch to MAL's token/API hosts
+// before any HTTP response ("Load failed"), even when the OAuth callback
+// itself succeeded. The client only calls the allowlisted routes below;
+// everything else stays static-file handling.
+const MAL_TOKEN_URL = 'https://myanimelist.net/v1/oauth2/token'
+const MAL_API_BASE = 'https://api.myanimelist.net/v2'
+const MAL_PROXY_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE'])
+
+function malProxyTarget(requestUrl) {
+  try {
+    const url = new URL(requestUrl || '/', 'http://localhost')
+    if (url.pathname === '/__mal/token') return MAL_TOKEN_URL
+    if (url.pathname === '/__mal/v2' || url.pathname.startsWith('/__mal/v2/')) {
+      return `${MAL_API_BASE}${url.pathname.slice('/__mal/v2'.length)}${url.search}`
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+async function handleMALProxy(req, res, target) {
+  const method = req.method || 'GET'
+  if (!MAL_PROXY_METHODS.has(method)) {
+    return send(res, 405, JSON.stringify({ error: 'Method not allowed' }), { 'Content-Type': 'application/json' })
+  }
+
+  try {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const body = Buffer.concat(chunks)
+
+    const headers = {}
+    for (const key of ['authorization', 'content-type', 'accept', 'x-mal-client-id']) {
+      const value = req.headers[key]
+      if (typeof value === 'string') headers[key] = value
+    }
+
+    const init = { method, headers, redirect: 'follow' }
+    if (body.length > 0 && method !== 'GET' && method !== 'HEAD') init.body = body
+
+    const upstream = await fetch(target, init)
+    const data = Buffer.from(await upstream.arrayBuffer())
+    send(res, upstream.status, data, {
+      'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
+      'Cache-Control': 'no-store',
+      'Content-Length': data.length,
+    })
+  } catch (error) {
+    console.error('MAL proxy failed:', error)
+    send(res, 502, JSON.stringify({ error: 'MAL proxy request failed' }), { 'Content-Type': 'application/json' })
+  }
+}
+
 const server = http.createServer((req, res) => {
+  const proxyTarget = malProxyTarget(req.url)
+  if (proxyTarget) {
+    handleMALProxy(req, res, proxyTarget)
+    return
+  }
+
   if (!fs.existsSync(root)) {
     return send(res, 500, 'Build output missing. Run yarn build first.')
   }

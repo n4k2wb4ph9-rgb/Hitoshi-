@@ -152,6 +152,26 @@ const ENDPOINTS = {
   API_ANIME: 'https://api.myanimelist.net/v2/anime'
 } as const
 
+/**
+ * Browser-web MAL fetches must go through the same-origin proxy in
+ * scripts/static-server.mjs (`/__mal/*`). On-device evidence (2026-12-26):
+ * after the redirect fix, iOS Safari delivered the code
+ * (`authMAL resolved ... state_matches=true`) and dispatched the token
+ * POST, but the cross-origin fetch itself failed with Safari's
+ * "Load failed" before any HTTP response. Native shells are unaffected:
+ * they keep direct https (or cors:// on iOS) from `_request`.
+ */
+export function browserMALProxyTarget (url: string | URL): string | URL {
+  try {
+    const parsed = typeof url === 'string' ? new URL(url) : url
+    if (parsed.origin === 'https://myanimelist.net' && parsed.pathname === '/v1/oauth2/token') return '/__mal/token'
+    if (parsed.origin === 'https://api.myanimelist.net' && parsed.pathname.startsWith('/v2/')) return `/__mal${parsed.pathname}${parsed.search}`
+    return url
+  } catch {
+    return url
+  }
+}
+
 export default new class MALSync {
   auth = persisted<MALOAuth | undefined>('malAuth', undefined)
   viewer = persisted<ResultOf<typeof UserFrag> | undefined>('malViewer', undefined)
@@ -244,6 +264,10 @@ export default new class MALSync {
       // (native.isApp === 'browser'), where fetch('cors://…') is invalid —
       // so iOS Safari must keep the https URL.
       if (SUPPORTS.isIOS && native.isApp !== 'browser') url = url.toString().replace(/^https/, 'cors')
+
+      // Web fork: same-origin proxy (see browserMALProxyTarget). Native
+      // shells keep the direct/cors URLs above.
+      if (native.isApp === 'browser') url = browserMALProxyTarget(url)
 
       const res = await fetch(url, {
         method,
