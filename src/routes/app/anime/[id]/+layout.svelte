@@ -3,6 +3,7 @@
   import Check from '@lucide/svelte/icons/check'
   import Maximize2 from '@lucide/svelte/icons/maximize-2'
   import Share2 from '@lucide/svelte/icons/share-2'
+  import { onDestroy } from 'svelte'
 
   import type { LayoutData } from './$types'
 
@@ -18,7 +19,8 @@
   import { Load } from '#lib/components/ui/img'
   import { Profile } from '#lib/components/ui/profile'
   import * as Tooltip from '#lib/components/ui/tooltip'
-  import { cover, desc, duration, format, season, status, title, getBGColorForRating, client, episodes } from '#lib/modules/anilist'
+  import { chooseBackdrop, fetchMetadataArtwork, type MetadataArtwork } from '#lib/metadataApi'
+  import { banner, cover, desc, duration, format, season, status, title, getBGColorForRating, client, episodes } from '#lib/modules/anilist'
   import { minutes } from '#lib/modules/anilist/trailer'
   import { list, of } from '#lib/modules/auth'
   import native from '#lib/modules/native'
@@ -42,6 +44,91 @@
 
   $: bannerSrc.value = media
   hideBanner.value = false
+
+  // anime-metadata-api artwork: clearlogo overlay + backdrop fallback.
+  // Fetch is non-blocking (backdrop + text title render immediately) and
+  // abortable on route change; any failure leaves the page unchanged.
+  let artwork: MetadataArtwork | null = null
+  let logoLoaded = false
+  let metadataForId: number | null = null
+  let metadataController: AbortController | null = null
+  let logoProbe: HTMLImageElement | null = null
+  let existingBackdropFailed = false
+  let backdropProbeFor = ''
+  let backdropProbe: HTMLImageElement | null = null
+  let loggedBackdropChoice = ''
+
+  $: existingBackdrop = $breakpoints.md ? banner(media) : cover(media)
+  $: backdropChoice = chooseBackdrop(existingBackdropFailed ? null : existingBackdrop, artwork?.backdrop ?? null)
+  $: fallbackBackdrop = backdropChoice.source === 'api' ? backdropChoice : null
+
+  async function loadArtwork (id: number) {
+    if (typeof window === 'undefined') return
+    metadataController?.abort()
+    const controller = new AbortController()
+    metadataController = controller
+    artwork = null
+    logoLoaded = false
+    existingBackdropFailed = false
+    const result = await fetchMetadataArtwork(id, { signal: controller.signal })
+    if (controller.signal.aborted || metadataForId !== id) return
+    artwork = result
+    const logo = result?.logo
+    if (!logo) return
+    const img = new Image()
+    logoProbe = img
+    img.onload = () => {
+      if (metadataForId !== id) return
+      logoLoaded = true
+      console.info(`[Metadata] logo loaded field=${logo.field} language=${logo.language ?? 'unknown'}`)
+    }
+    img.onerror = () => {
+      if (metadataForId !== id) return
+      console.info(`[Metadata] logo failed to load field=${logo.field}; keeping text title`)
+    }
+    img.src = logo.url
+  }
+
+  $: if (media.id && media.id !== metadataForId) {
+    metadataForId = media.id
+    loadArtwork(media.id).catch(() => undefined)
+  }
+
+  $: if (existingBackdrop && typeof window !== 'undefined') {
+    const key = `${media.id}:${existingBackdrop}`
+    if (key !== backdropProbeFor) {
+      backdropProbeFor = key
+      const img = new Image()
+      backdropProbe = img
+      img.onerror = () => {
+        if (backdropProbeFor !== key) return
+        existingBackdropFailed = true
+        console.info('[Metadata] existing backdrop failed to load')
+      }
+      img.src = existingBackdrop
+    }
+  }
+
+  $: if (backdropChoice.source === 'api') {
+    const key = `${media.id}:${backdropChoice.url}`
+    if (key !== loggedBackdropChoice) {
+      loggedBackdropChoice = key
+      console.info(`[Metadata] backdrop fallback taken reason=${existingBackdropFailed ? 'existing-load-failed' : 'existing-missing'} kind=${backdropChoice.kind} field=${backdropChoice.field}`)
+    }
+  }
+
+  onDestroy(() => {
+    metadataController?.abort()
+    if (logoProbe) {
+      logoProbe.onload = null
+      logoProbe.onerror = null
+      logoProbe = null
+    }
+    if (backdropProbe) {
+      backdropProbe.onerror = null
+      backdropProbe = null
+    }
+  })
 
   function share () {
     native.share({
@@ -81,8 +168,14 @@
   }
 </script>
 
-<div class='min-w-0 -ml-14 pl-14 grow items-center flex flex-col h-full overflow-y-auto pb-10' use:dragScroll on:scroll={handleScroll} style:--custom={media.coverImage?.color ?? '#fff'} style:--red={r} style:--green={g} style:--blue={b}>
-  <div class='gap-4 md:gap-6 w-full pt-4 md:pt-32 flex flex-col items-center justify-center max-w-[1600px] 2xs:px-3 xl:px-14'>
+<div class='relative min-w-0 -ml-14 pl-14 grow items-center flex flex-col h-full overflow-y-auto pb-10' use:dragScroll on:scroll={handleScroll} style:--custom={media.coverImage?.color ?? '#fff'} style:--red={r} style:--green={g} style:--blue={b}>
+  {#if fallbackBackdrop}
+    <div class='absolute top-0 left-0 right-0 h-[23rem] overflow-hidden pointer-events-none transition-opacity duration-500 {$hideBanner ? 'opacity-5' : 'opacity-100'}'>
+      <Load src={fallbackBackdrop.url} alt='' class='size-full object-cover' />
+      <div class='absolute inset-0' style='background: radial-gradient(75% 65% at 59.18% 34.97%, hsla(from var(--background, #000) h s l / 0.16) 30.56%, var(--background, #000) 100%)' />
+    </div>
+  {/if}
+  <div class='relative z-10 gap-4 md:gap-6 w-full pt-4 md:pt-32 flex flex-col items-center justify-center max-w-[1600px] 2xs:px-3 xl:px-14'>
     <div class='flex flex-col md:flex-row w-full items-center md:items-end gap-5 pt-12'>
       <Dialog.Root portal='#root'>
         <Dialog.Trigger class='shrink-0 w-[180px] h-[256px] rounded overflow-hidden relative group focus-visible:ring-1 focus-visible:ring-ring select:scale-[1.02] transition-transform duration-200'>
@@ -98,7 +191,11 @@
       <div class='flex flex-col gap-4 items-center md:items-start justify-end w-full'>
         <div class='flex flex-col gap-1.5 text-center md:text-start w-full'>
           <h2 class='line-clamp-1 text-base md:text-lg font-light text-muted-foreground select-all'>{media.title?.romaji?.toLowerCase().trim() === title(media).toLowerCase().trim() ? nativeTitle : romajiTitle}</h2>
-          <h1 class='font-black text-3xl md:text-4xl line-clamp-2 text-foreground select-all'>{title(media)}</h1>
+          {#if artwork?.logo && logoLoaded}
+            <Load src={artwork.logo.url} alt={title(media)} class='max-h-20 md:max-h-28 w-auto max-w-full object-contain drop-shadow-lg' />
+          {:else}
+            <h1 class='font-black text-3xl md:text-4xl line-clamp-2 text-foreground select-all'>{title(media)}</h1>
+          {/if}
           <div class='flex-wrap w-full justify-start md:pt-1 gap-2 hidden md:flex'>
             <div class='rounded px-3.5 font-bold bg-custom text-contrast'>
               {$ofStore ?? duration(media) ?? 'N/A'}
