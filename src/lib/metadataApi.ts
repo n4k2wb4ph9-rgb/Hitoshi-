@@ -153,6 +153,123 @@ export function chooseBackdrop (existingBackdropUrl: string | null | undefined, 
   return { url: null, source: 'none' }
 }
 
+export interface AlphaBounds {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+export function findAlphaBounds (pixels: Uint8ClampedArray | Uint8Array, width: number, height: number, alphaThreshold = 16): AlphaBounds | null {
+  if (width <= 0 || height <= 0 || pixels.length < width * height * 4) return null
+  let left = width
+  let top = height
+  let right = 0
+  let bottom = 0
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * width * 4
+    for (let x = 0; x < width; x++) {
+      const alpha = pixels[rowStart + x * 4 + 3] ?? 0
+      if (alpha > alphaThreshold) {
+        if (x < left) left = x
+        if (x + 1 > right) right = x + 1
+        if (y < top) top = y
+        if (y + 1 > bottom) bottom = y + 1
+      }
+    }
+  }
+  return right > left && bottom > top ? { left, top, right, bottom } : null
+}
+
+export function expandBounds (bounds: AlphaBounds, width: number, height: number, margin: number): AlphaBounds {
+  return {
+    left: Math.max(0, bounds.left - margin),
+    top: Math.max(0, bounds.top - margin),
+    right: Math.min(width, bounds.right + margin),
+    bottom: Math.min(height, bounds.bottom + margin)
+  }
+}
+
+export function trimmedCanvasBounds (bounds: AlphaBounds, width: number, height: number): AlphaBounds | null {
+  const margin = Math.max(2, Math.round(Math.max(width, height) * 0.004))
+  const cropped = expandBounds(bounds, width, height, margin)
+  const croppedWidth = cropped.right - cropped.left
+  const croppedHeight = cropped.bottom - cropped.top
+  if (croppedWidth >= width * 0.99 && croppedHeight >= height * 0.99) return null
+  return cropped
+}
+
+export function trimImageElement (img: HTMLImageElement): string | null {
+  const width = img.naturalWidth
+  const height = img.naturalHeight
+  if (!width || !height || typeof document === 'undefined') return null
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.drawImage(img, 0, 0)
+  let imageData: ImageData
+  try {
+    imageData = ctx.getImageData(0, 0, width, height)
+  } catch {
+    return null
+  }
+  const bounds = findAlphaBounds(imageData.data, width, height)
+  if (!bounds) return null
+  const cropped = trimmedCanvasBounds(bounds, width, height)
+  if (!cropped) return null
+  const croppedWidth = cropped.right - cropped.left
+  const croppedHeight = cropped.bottom - cropped.top
+  const out = document.createElement('canvas')
+  out.width = croppedWidth
+  out.height = croppedHeight
+  const outCtx = out.getContext('2d')
+  if (!outCtx) return null
+  outCtx.drawImage(canvas, cropped.left, cropped.top, croppedWidth, croppedHeight, 0, 0, croppedWidth, croppedHeight)
+  try {
+    return out.toDataURL('image/png')
+  } catch {
+    return null
+  }
+}
+
+function loadImageElement (url: string, cors: boolean): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    if (cors) img.crossOrigin = 'anonymous'
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error(`image load failed: ${url}`))
+    img.src = url
+  })
+}
+
+export interface LoadedLogo {
+  displayUrl: string
+  trimmed: boolean
+}
+
+// Loads a logo image and returns a display URL: a transparent-edge-trimmed
+// data URL when the host permits canvas reads (CORS), otherwise the
+// original URL. Rejects only when the image itself fails to load (plain
+// mode), so callers can treat rejection as "keep the text title".
+export async function loadLogoDisplayUrl (url: string): Promise<LoadedLogo> {
+  try {
+    const img = await loadImageElement(url, true)
+    const trimmed = trimImageElement(img)
+    return trimmed ? { displayUrl: trimmed, trimmed: true } : { displayUrl: url, trimmed: false }
+  } catch {
+    await loadImageElement(url, false)
+    return { displayUrl: url, trimmed: false }
+  }
+}
+
+export function pickTitleLogo (metadataLogoUrl: string | null, fallbackLogoUrl: string | null): { url: string, source: 'metadata' | 'fallback' } | null {
+  if (metadataLogoUrl) return { url: metadataLogoUrl, source: 'metadata' }
+  if (fallbackLogoUrl) return { url: fallbackLogoUrl, source: 'fallback' }
+  return null
+}
+
 export async function fetchMetadataArtwork (anilistId: number, options: FetchMetadataOptions = {}): Promise<MetadataArtwork | null> {
   const base = getMetadataApiBase(options.baseUrl)
   const timeoutMs = options.timeoutMs ?? METADATA_TIMEOUT_MS
