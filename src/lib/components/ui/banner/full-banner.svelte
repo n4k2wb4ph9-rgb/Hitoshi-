@@ -1,4 +1,6 @@
 <script lang='ts'>
+  import { onDestroy } from 'svelte'
+
   import { Avatars } from '../avatar'
   import { Button } from '../button'
   import { BookmarkButton, FavoriteButton, PlayButton } from '../button/extra'
@@ -7,6 +9,7 @@
 
   import { bannerSrc } from './banner-image.svelte'
 
+  import { pickTitleLogo, fetchMetadataArtwork, loadLogoDisplayUrl } from '#lib/metadataApi'
   import { client, desc, duration, format, getTextColorForRating, season, status, title, type Media } from '#lib/modules/anilist'
   import { episodesCached } from '#lib/modules/anizip'
   import { of } from '#lib/modules/auth'
@@ -54,6 +57,44 @@
   $: filtered = ($viewer?.viewer?.id && $following?.data?.Page?.mediaList?.filter(ml => ml?.user?.id !== $viewer.viewer?.id)) || []
 
   $: usersForCurrent = filtered.filter((f): f is NonNullable<typeof f> => f?.media?.id === current?.id && !!f?.user).map(({ user }) => user!)
+
+  // anime-metadata-api clearlogo for the hero slide (same shared helpers
+  // as the anime detail page): non-blocking, aborted on slide change.
+  // The existing backdrop (BannerImage) is kept as-is; the metadata logo
+  // wins over the AniZip logo when loaded, text title otherwise.
+  let metaLogoUrl = ''
+  let metaForId: number | null = null
+  let metaController: AbortController | null = null
+
+  async function loadMetaLogo (id: number) {
+    if (typeof window === 'undefined') return
+    metaController?.abort()
+    const controller = new AbortController()
+    metaController = controller
+    metaLogoUrl = ''
+    const result = await fetchMetadataArtwork(id, { signal: controller.signal })
+    if (controller.signal.aborted || metaForId !== id) return
+    const logo = result?.logo
+    if (!logo) return
+    try {
+      const loaded = await loadLogoDisplayUrl(logo.url)
+      if (metaForId !== id) return
+      metaLogoUrl = loaded.displayUrl
+      console.info(`[Metadata] logo loaded field=${logo.field} language=${logo.language ?? 'unknown'} trimmed=${loaded.trimmed} surface=home-hero`)
+    } catch {
+      if (metaForId !== id) return
+      console.info(`[Metadata] logo failed to load field=${logo.field}; keeping text title surface=home-hero`)
+    }
+  }
+
+  $: if (currentId && currentId !== metaForId) {
+    metaForId = currentId
+    loadMetaLogo(currentId).catch(() => undefined)
+  }
+
+  onDestroy(() => {
+    metaController?.abort()
+  })
 </script>
 
 {#if current && currentId}
@@ -77,15 +118,22 @@
       <a class='text-foreground font-black text-3xl lg:text-4xl line-clamp-2 w-[900px] max-w-[85%] leading-tight text-balance fade-in hover:text-muted-foreground hover:underline cursor-pointer text-shadow-lg' href='/#/app/anime/{current.id}'>
         {#await episodesCached(currentId) then metadata}
           {@const src = metadata?.logos?.sort((a, b) => b.vote_average - a.vote_average).find(i => i.iso_639_1 === 'en' && i.aspect_ratio > 1.2)?.file_path}
-          {#if src}
+          {@const chosen = pickTitleLogo(metaLogoUrl || null, src ?? null)}
+          {#if chosen}
             <div class='w-full flex justify-center lg:justify-start'>
-              <Load {src} alt={title(current)} class='drop-shadow-lg w-[30rem]' />
+              <Load src={chosen.url} alt={title(current)} class='drop-shadow-lg w-full max-w-[30rem]' />
             </div>
           {:else}
             {title(current)}
           {/if}
         {:catch error}
-          {title(current)}
+          {#if metaLogoUrl}
+            <div class='w-full flex justify-center lg:justify-start'>
+              <Load src={metaLogoUrl} alt={title(current)} class='drop-shadow-lg w-full max-w-[30rem]' />
+            </div>
+          {:else}
+            {title(current)}
+          {/if}
         {/await}
       </a>
       <div class='hidden sm:flex gap-2 items-center lg:self-start flex-nowrap max-w-full lg:place-content-start font-bold'>
