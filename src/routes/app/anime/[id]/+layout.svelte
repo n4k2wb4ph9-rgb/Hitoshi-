@@ -1,9 +1,16 @@
 <script lang='ts'>
+  import Check from '@lucide/svelte/icons/check'
+  import Download from '@lucide/svelte/icons/download'
+  import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical'
+  import Heart from '@lucide/svelte/icons/heart'
+  import Play from '@lucide/svelte/icons/play'
+  import Share2 from '@lucide/svelte/icons/share-2'
   import { onDestroy } from 'svelte'
 
   import type { LayoutData } from './$types'
 
   import { searchStore } from '#lib'
+  import EntryEditor from '#lib/components/EntryEditor.svelte'
   import AnimeDetailHero from '#lib/components/ui/anime/AnimeDetailHero.svelte'
   import { bannerSrc, hideBanner } from '#lib/components/ui/banner'
   import * as Dialog from '#lib/components/ui/dialog'
@@ -141,7 +148,42 @@
   $: formatLabel = media.format === 'TV' ? 'TV Show' : format(media)
   $: countryLabel = media.countryOfOrigin === 'JP' ? 'Anime' : (typeof media.countryOfOrigin === 'string' && media.countryOfOrigin ? media.countryOfOrigin : null)
   $: heroMetaLine = [formatLabel, countryLabel, (media.genres ?? []).find(g => !!g)].filter((v): v is string => !!v).join(' · ')
-  $: heroBadges = [media.seasonYear ?? media.startDate?.year, media.duration ? `${media.duration}m` : null, media.weightedScore ? `${spoiler ? 50 : media.weightedScore}%` : null].filter((v): v is string | number => v != null).join(' · ')
+  $: heroPills = [media.seasonYear ?? media.startDate?.year, media.duration ? `${media.duration}m` : null, media.weightedScore ? `${spoiler ? 50 : media.weightedScore}%` : null].filter((v): v is string | number => v != null).map(v => `${v}`)
+  let synopsisOpen = false
+  let synopsisFor = -1
+  $: if (media.id !== synopsisFor) {
+    synopsisFor = media.id
+    synopsisOpen = false
+  }
+
+  let menuOpen = false
+  let menuFor = -1
+  let menuWrap: HTMLDivElement | undefined
+  $: if (media.id !== menuFor) {
+    menuFor = media.id
+    menuOpen = false
+  }
+
+  function handleWindowClick (event: MouseEvent) {
+    if (!menuOpen || !menuWrap) return
+    if (menuWrap.contains(event.target as Node)) return
+    menuOpen = false
+  }
+
+  function handleWindowKeydown (event: KeyboardEvent) {
+    if (event.key === 'Escape') menuOpen = false
+  }
+
+  function runAndClose (fn: () => void) {
+    return () => {
+      fn()
+      menuOpen = false
+    }
+  }
+
+  async function markWatched () {
+    await authAggregator.entry({ id: media.id, status: 'COMPLETED', progress: media.episodes ?? 0 })
+  }
   $: playEpisodeNum = $listStore === 'COMPLETED' ? 1 : (($progressStore ?? 0) + 1)
   $: playLabel = $listStore === 'COMPLETED' ? 'Rewatch' : ($listStore === 'CURRENT' || $listStore === 'REPEATING' || $listStore === 'PAUSED') ? 'Continue' : 'Watch Now'
   $: isFavorite = fav(media)
@@ -186,29 +228,77 @@
   }
 </script>
 
+<svelte:window on:click={handleWindowClick} on:keydown={handleWindowKeydown} />
+
 <div class='relative min-w-0 -ml-14 pl-14 grow items-center flex flex-col h-full overflow-y-auto pb-10' use:dragScroll on:scroll={handleScroll} style:--custom={media.coverImage?.color ?? '#fff'} style:--red={r} style:--green={g} style:--blue={b}>
   <AnimeDetailHero
-    {media}
     logoUrl={artwork?.logo && logoLoaded ? logoDisplayUrl : null}
     fallbackBackdropUrl={fallbackBackdrop?.url ?? null}
     titleText={heroTitle}
     metaLine={heroMetaLine}
-    synopsis={desc(media)}
-    metaBadges={heroBadges}
-    playLabel={playLabel}
-    isFavorite={isFavorite}
+    scrolled={$hideBanner}
     isBookmarked={!!$listStore}
-    showTrailer={!!trailerId}
-    onPlay={playEpisodeNow}
-    onToggleFavorite={toggleFavorite}
-    onToggleBookmark={toggleBookmark}
-    onDownload={downloadEpisode}
-    onShare={share}
-    onTrailer={() => { open = true }}
-    onOpenExternal={openExternal}
     onBack={goBack}
+    onShare={share}
+    onToggleBookmark={toggleBookmark}
   />
   <div class='relative z-10 w-full max-w-[1600px] mx-auto px-4 md:px-14'>
+    <div class='flex flex-nowrap items-center gap-3 pt-6'>
+      <button type='button' class='flex h-[50px] min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-white px-6 text-base font-bold text-black shadow-lg transition active:scale-[.98]' on:click={playEpisodeNow}>
+        <Play size={18} fill='currentColor' />
+        {playLabel}
+      </button>
+      <div class='shrink-0 [&>button]:size-[50px] [&>button]:rounded-full [&>button]:border [&>button]:border-white/15 [&>button]:bg-white/10 [&>button]:text-white [&>button]:backdrop-blur'>
+        {#key media}
+          <EntryEditor {media} />
+        {/key}
+      </div>
+      <div class='relative shrink-0' bind:this={menuWrap}>
+        <button type='button' aria-haspopup='menu' aria-expanded={menuOpen} aria-label='More actions' class='flex size-[50px] shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white backdrop-blur transition active:scale-95' on:click={() => { menuOpen = !menuOpen }}>
+          <EllipsisVertical size={20} />
+        </button>
+        {#if menuOpen}
+          <div role='menu' class='absolute right-0 top-full z-50 mt-2 w-60 rounded-2xl border border-white/10 bg-neutral-900/95 p-1.5 shadow-2xl backdrop-blur'>
+            <button type='button' role='menuitem' class='flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-white/90 transition hover:bg-white/10' on:click={runAndClose(toggleFavorite)}>
+              <Heart size={18} fill={isFavorite ? 'currentColor' : 'transparent'} />
+              Favorite
+              {#if isFavorite}<Check size={16} class='ml-auto' />{/if}
+            </button>
+            <button type='button' role='menuitem' class='flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-white/90 transition hover:bg-white/10' on:click={runAndClose(downloadEpisode)}>
+              <Download size={18} />
+              Download episode
+            </button>
+            <button type='button' role='menuitem' class='flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-white/90 transition hover:bg-white/10' on:click={runAndClose(share)}>
+              <Share2 size={18} />
+              Share
+            </button>
+            <button type='button' role='menuitem' class='flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-white/90 transition hover:bg-white/10' on:click={runAndClose(markWatched)}>
+              <Check size={18} />
+              Mark as Watched
+            </button>
+            <div class='my-1 h-px bg-white/10' />
+            <button type='button' role='menuitem' class='flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-white/90 transition hover:bg-white/10' on:click={runAndClose(() => openExternal(`https://anilist.co/anime/${media.id}`))}>
+              AniList
+            </button>
+            {#if media.idMal}
+              <button type='button' role='menuitem' class='flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-white/90 transition hover:bg-white/10' on:click={runAndClose(() => openExternal(`https://myanimelist.net/anime/${media.idMal}`))}>
+                MyAnimeList
+              </button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </div>
+    <div class='mt-5 max-w-3xl'>
+      <p class='whitespace-pre-wrap text-[15px] leading-relaxed text-white/70 {synopsisOpen ? '' : 'line-clamp-3'}'>{desc(media)}<button type='button' class='float-right ml-3 mt-[3px] rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-bold tracking-wide text-white' on:click={() => { synopsisOpen = !synopsisOpen }}>{synopsisOpen ? 'LESS' : 'MORE'}</button></p>
+    </div>
+    {#if heroPills.length}
+      <div class='mt-4 flex flex-wrap gap-1.5'>
+        {#each heroPills as pill, i (pill + i)}
+          <span class='rounded-full border border-white/10 bg-white/[.06] px-2.5 py-1 text-xs font-medium text-white/60'>{pill}</span>
+        {/each}
+      </div>
+    {/if}
     {#if heroTags.length}
       <div class='mt-3 flex gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden' use:dragScroll>
         {#each heroTags as tag (tag.key)}
