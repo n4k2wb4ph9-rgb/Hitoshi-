@@ -75,7 +75,7 @@
 <SidebarButton href='/#/app/settings' class='animated-icon !transition-none' {size}>
   <Bolt size={18} />
 </SidebarButton>
-<SidebarButton href='/#/app/profile' class='hidden md:flex animated-icon' {size}>
+<SidebarButton href='/#/app/profile' class='animated-icon' {size}>
   {#if $viewer}
     <Avatar.Root class='size-6 rounded-md'>
       <Avatar.Image src={$viewer.avatar?.large ?? ''} alt={$viewer.name} />
