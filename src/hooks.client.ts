@@ -7,11 +7,19 @@ import SUPPORTS from '#lib/modules/settings/supports'
 installLogCapture()
 registerAniFlowSource()
 
-// this is for MAL, for they don't support hash routing, so MAL redirects to the app root (default client) or to /authorize (custom client /
-// VITE_AUTH_REDIRECT) with ?code=... in the search params; rewrite either path to the hash-routed authorize page, which relays it to the
-// opener window over BroadcastChannel('hayase-auth')
+// this is for oauth callbacks, which don't fit hash routing: MAL redirects to the app root (default client) or to /authorize (custom client /
+// VITE_AUTH_REDIRECT) with ?code=... in the search params, and AniList (implicit grant) redirects to the registered /authorize with
+// #access_token=... in the fragment; rewrite either form to the hash-routed authorize page, which relays it to the opener window over
+// BroadcastChannel('hayase-auth')
 export const init = () => {
-  if ((location.pathname === '/' || location.pathname === '/authorize') && location.search.startsWith('?code')) history.replaceState(null, '', '/#/authorize' + location.search)
+  if ((location.pathname === '/' || location.pathname === '/authorize') && location.search.startsWith('?code')) {
+    history.replaceState(null, '', '/#/authorize' + location.search)
+    return
+  }
+  if ((location.pathname === '/' || location.pathname === '/authorize') && location.hash.includes('access_token=')) {
+    const params = new URLSearchParams(location.hash.startsWith('#') ? location.hash.slice(1) : location.hash)
+    if (params.has('access_token')) history.replaceState(null, '', `/#/authorize?${params.toString()}`)
+  }
 }
 
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {

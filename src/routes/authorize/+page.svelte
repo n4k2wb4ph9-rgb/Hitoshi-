@@ -2,7 +2,8 @@
   import { Separator } from '#lib/components/ui/separator'
   import SUPPORTS from '#lib/modules/settings/supports'
 
-  const search = new URL(location.hash.slice('#/authorize'.length), location.origin).search
+  const authParams = location.hash.slice('#/authorize'.length)
+  const search = authParams.startsWith('#') ? `?${authParams.slice(1)}` : new URL(authParams, location.origin).search
 
   const channel = new BroadcastChannel('hayase-auth')
 

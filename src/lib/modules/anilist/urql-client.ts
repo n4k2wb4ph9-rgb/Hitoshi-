@@ -27,6 +27,28 @@ const debug = Debug('ui:urql')
 
 interface ViewerData { viewer: ResultOf<typeof Viewer>['Viewer'], token: string, expires: string }
 
+// Bundled AniList client IDs (settings.ts: iOS / dev / prod). AniList's
+// implicit grant sends no redirect_uri (AniList rejects that parameter);
+// the browser is redirected to the Redirect URL registered for the client
+// in AniList's developer settings, with #access_token=... in the fragment.
+const BUNDLED_ANILIST_CLIENT_IDS = new Set(['39545', '26159', '3461'])
+
+export interface AniListAuthResolution {
+  clientID: string
+  clientSource: 'default' | 'custom'
+  expectedRedirectUri: string | null
+}
+
+export function resolveAniListAuth (input: { isBrowserWeb: boolean, clientID: string, origin: string }): AniListAuthResolution {
+  const clientID = String(input.clientID ?? '').trim()
+  const clientSource: AniListAuthResolution['clientSource'] = BUNDLED_ANILIST_CLIENT_IDS.has(clientID) ? 'default' : 'custom'
+  return {
+    clientID,
+    clientSource,
+    expectedRedirectUri: input.isBrowserWeb && clientSource === 'custom' && input.origin ? `${input.origin}/authorize` : null
+  }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
 export const storagePromise = Promise.withResolvers<void>()
 export const storage = makeDefaultStorage({
@@ -71,7 +93,29 @@ export default new class URQLClient extends Client {
 
   async token () {
     debug('Requesting Anilist token')
-    const res = await native.authAL(`https://anilist.co/api/v2/oauth/authorize?client_id=${get(anilistClientID)}&response_type=token`)
+    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    const { clientID, clientSource, expectedRedirectUri } = resolveAniListAuth({
+      isBrowserWeb: native.isApp === 'browser',
+      clientID: get(anilistClientID),
+      origin
+    })
+    console.info(`[AniList OAuth] login start client_source=${clientSource} browser_web=${native.isApp === 'browser'} expected_redirect_uri=${expectedRedirectUri ?? 'registered-default'} redirect_uri_sent=none`)
+    if (native.isApp === 'browser' && clientSource === 'default') {
+      console.warn(`[AniList OAuth] bundled AniList client in use: AniList redirects to that client's registered URI, which may be a custom scheme this origin cannot receive. Register your own AniList app with Redirect URL ${origin}/authorize and set its Client ID in Settings → Accounts.`)
+    }
+
+    let res
+    try {
+      // No redirect_uri parameter: AniList's implicit grant rejects it
+      // (unsupported_grant_type) and uses the Redirect URL registered for
+      // the client in AniList's developer settings instead.
+      res = await native.authAL(`https://anilist.co/api/v2/oauth/authorize?client_id=${clientID}&response_type=token`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      console.error(`[AniList OAuth] authAL rejected outcome=timeout-or-popup-closed error=${message}`)
+      throw error
+    }
+    console.info(`[AniList OAuth] authAL resolved token_present=${!!res.access_token} token_type=${res.token_type} expires_in=${res.expires_in}`)
     const token = res.access_token
     const expires = '' + (Date.now() + (parseInt(res.expires_in) * 1000))
     this.viewer.value = { viewer: this.viewer.value?.viewer ?? null, token, expires }
