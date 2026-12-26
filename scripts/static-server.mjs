@@ -86,8 +86,27 @@ async function handleMALProxy(req, res, target) {
       if (typeof value === 'string') headers[key] = value
     }
 
+    // MAL confidential clients must authenticate at the token endpoint
+    // (authorization_code and refresh_token grants). The browser sends only
+    // client_id + grant fields; when MAL_CLIENT_SECRET is configured on the
+    // server (Render Environment, never committed or sent to the browser),
+    // inject it here server-side (MAL authorization Scheme 2). The secret
+    // value is never logged.
+    let forwardedBody = body
+    if (target === MAL_TOKEN_URL && process.env.MAL_CLIENT_SECRET) {
+      try {
+        const params = new URLSearchParams(body.toString('utf8'))
+        params.set('client_secret', process.env.MAL_CLIENT_SECRET)
+        forwardedBody = Buffer.from(params.toString())
+        headers['content-type'] = headers['content-type'] || 'application/x-www-form-urlencoded'
+        console.info('MAL proxy: injected client_secret for token request')
+      } catch {
+        // fall through with the original body
+      }
+    }
+
     const init = { method, headers, redirect: 'follow' }
-    if (body.length > 0 && method !== 'GET' && method !== 'HEAD') init.body = body
+    if (forwardedBody.length > 0 && method !== 'GET' && method !== 'HEAD') init.body = forwardedBody
 
     const upstream = await fetch(target, init)
     const data = Buffer.from(await upstream.arrayBuffer())
