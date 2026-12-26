@@ -2,8 +2,11 @@
   import Check from '@lucide/svelte/icons/check'
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical'
+  import Maximize2 from '@lucide/svelte/icons/maximize-2'
   import Play from '@lucide/svelte/icons/play'
   import { SvelteFlowProvider } from '@xyflow/svelte'
+  import { onMount } from 'svelte'
 
   import type { PageData } from './$types'
 
@@ -16,12 +19,12 @@
   import * as Tabs from '#lib/components/ui/tabs'
   import { Themes } from '#lib/components/ui/themes'
   import '@xyflow/svelte/dist/style.css'
-  import { duration, format, season, status } from '#lib/modules/anilist'
   import { list, progress } from '#lib/modules/auth'
   import { makeEpisodeList } from '#lib/modules/extensions'
   import { dragScroll } from '#lib/modules/navigate'
+  import { settings } from '#lib/modules/settings'
   import { cn } from '#lib/utils'
-  import { goto } from '$app/navigation'
+  import { afterNavigate, goto } from '$app/navigation'
 
   export let data: PageData
 
@@ -56,16 +59,66 @@
     return node?.coverImage?.extraLarge ? [node] : []
   })
 
-  $: infoItems = [
-    { label: 'Format', value: format(media) },
-    { label: 'Status', value: status(media) },
-    { label: 'Season', value: season(media) || '—' },
-    { label: 'Episodes', value: `${media.episodes ?? '—'}` },
-    { label: 'Duration', value: duration(media) ?? '—' },
-    { label: 'Score', value: media.weightedScore ? `${media.weightedScore}%` : '—' },
-    { label: 'Studio', value: media.studios?.nodes?.[0]?.name ?? '—' },
-    { label: 'Source', value: media.source ? media.source.replace(/_/g, ' ') : '—' }
-  ]
+  interface CastPerson {
+    name?: { full?: string | null }
+    image?: { large?: string | null }
+  }
+
+  interface CastEdge {
+    node?: CastPerson
+    voiceActors?: CastPerson[]
+  }
+
+  interface CastMember {
+    name: string
+    role: string
+    image: string | null
+  }
+
+  const CAST_QUERY = 'query ($id: Int) { Media(id: $id, type: ANIME) { characters(sort: ROLE, perPage: 14) { edges { node { name { full } image { large } } voiceActors(language: JAPANESE) { name { full } image { large } } } } } }'
+
+  let castMembers: CastMember[] = []
+  let castFor = -1
+
+  async function loadCast (id: number) {
+    try {
+      const res = await fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: CAST_QUERY, variables: { id } })
+      })
+      if (!res.ok) return
+      const raw: unknown = await res.json()
+      const edges = (raw as { data?: { Media?: { characters?: { edges?: CastEdge[] } } } }).data?.Media?.characters?.edges ?? []
+      if (castFor !== id) return
+      castMembers = edges.flatMap(edge => {
+        const va = edge.voiceActors?.[0]
+        const name = va?.name?.full ?? edge.node?.name?.full
+        if (!name) return []
+        return [{
+          name,
+          role: edge.node?.name?.full ?? '',
+          image: va?.image?.large ?? edge.node?.image?.large ?? null
+        }]
+      })
+    } catch {
+      // cast rail stays hidden when AniList has no cast data for this title
+    }
+  }
+
+  function ensureCastLoaded () {
+    if (castFor === media.id) return
+    castFor = media.id
+    castMembers = []
+    loadCast(media.id)
+  }
+
+  onMount(ensureCastLoaded)
+  afterNavigate(ensureCastLoaded)
+
+  function castInitials (name: string) {
+    return name.split(' ').map(w => w.charAt(0)).slice(0, 2).join('').toUpperCase()
+  }
 
   function playEpisode (episode: number) {
     $playEp(media, episode)
@@ -77,41 +130,43 @@
   }
 </script>
 
-<div class='flex flex-col gap-8'>
-  <section>
-    <h2 class='text-lg font-bold'>Information</h2>
-    <dl class='mt-3 grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4'>
-      {#each infoItems as item (item.label)}
-        <div>
-          <dt class='text-xs font-semibold uppercase tracking-wide text-muted-foreground'>{item.label}</dt>
-          <dd class='mt-0.5 text-sm font-medium'>{item.value}</dd>
-        </div>
-      {/each}
-    </dl>
-  </section>
-
+<div class='flex flex-col gap-10'>
   {#if episodeList?.length}
     <section>
-      <h2 class='text-lg font-bold'>Season 1</h2>
-      <div class='mt-3 flex gap-3 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden' use:dragScroll>
+      <h2 class='text-xl font-bold md:text-2xl'>Season 1</h2>
+      <div class='mt-3 flex snap-x gap-3 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden' use:dragScroll>
         {#each episodeList as ep (ep.episode)}
-          <button type='button' class='w-44 shrink-0 text-left sm:w-52' on:click={() => playEpisode(ep.episode)}>
-            <div class='relative aspect-video w-full overflow-hidden rounded-lg bg-secondary'>
-              {#if ep.image}
-                <Load src={ep.image} alt='' class='size-full object-cover' />
-              {:else}
-                <div class='flex size-full items-center justify-center text-muted-foreground'>
-                  <Play size={20} />
-                </div>
-              {/if}
-              {#if watchedProgress >= ep.episode}
-                <span class='absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-black/60 text-white'>
-                  <Check size={12} />
+          {@const watched = watchedProgress >= ep.episode}
+          {@const epSpoiler = !watched && $statusStore !== 'COMPLETED' && $statusStore !== 'REPEATING' && $settings.hideSpoilers}
+          {@const runtime = ep.length ?? ep.runtime ?? media.duration}
+          <button type='button' class='group relative aspect-video w-[78vw] max-w-[330px] shrink-0 snap-start overflow-hidden rounded-xl bg-secondary text-left' on:click={() => playEpisode(ep.episode)}>
+            {#if ep.image}
+              <Load src={ep.image} alt='' class={cn('absolute inset-0 size-full object-cover transition-[filter]', epSpoiler && 'blur-[6px]')} />
+            {:else}
+              <div class='absolute inset-0 flex items-center justify-center text-muted-foreground'>
+                <Play size={24} />
+              </div>
+            {/if}
+            <div class='absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent' />
+            <div class='absolute inset-x-0 bottom-0 p-3'>
+              <p class='text-[11px] font-bold uppercase tracking-widest text-white/75'>Episode {ep.episode}</p>
+              <p class={cn('mt-0.5 line-clamp-1 text-[15px] font-bold text-white', epSpoiler && 'blur-[3px]')}>{ep.title?.en ?? ''}</p>
+              <p class={cn('mt-0.5 line-clamp-2 text-[13px] leading-snug text-white/80', epSpoiler && 'blur-[3px]')}>{ep.summary ?? ''}</p>
+              <div class='mt-1.5 flex items-center justify-between'>
+                <span class='flex items-center gap-1 text-[13px] font-semibold text-white/90'>
+                  {#if runtime}
+                    <Maximize2 size={12} />
+                    {runtime}m
+                  {/if}
                 </span>
-              {/if}
+                <EllipsisVertical size={16} class='rotate-90 text-white/70' />
+              </div>
             </div>
-            <p class='mt-1.5 text-sm font-semibold'>Episode {ep.episode}</p>
-            <p class='line-clamp-2 text-xs text-muted-foreground'>{ep.title?.en ?? ''}</p>
+            {#if watched}
+              <span class='absolute right-2 top-2 flex size-5 items-center justify-center rounded-full bg-black/60 text-white'>
+                <Check size={12} />
+              </span>
+            {/if}
           </button>
         {/each}
       </div>
@@ -120,18 +175,43 @@
 
   {#if relatedNodes.length}
     <section>
-      <button type='button' class='flex items-center gap-0.5 text-lg font-bold' on:click={() => openSection('relations')}>
+      <button type='button' class='flex items-center gap-0.5 text-xl font-bold md:text-2xl' on:click={() => openSection('relations')}>
         Related
-        <ChevronRight size={18} />
+        <ChevronRight size={20} />
       </button>
       <div class='mt-3 flex gap-3 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden' use:dragScroll>
         {#each relatedNodes as node (node.id)}
-          <button type='button' class='w-28 shrink-0 text-left sm:w-32' on:click={() => goto(`/#/app/anime/${node.id}`)}>
-            <div class='aspect-[2/3] w-full overflow-hidden rounded-lg bg-secondary'>
+          <button type='button' class='w-32 shrink-0 sm:w-36' on:click={() => goto(`/#/app/anime/${node.id}`)}>
+            <div class='aspect-[2/3] w-full overflow-hidden rounded-xl bg-secondary'>
               <Load src={node.coverImage?.extraLarge ?? ''} alt={node.title?.userPreferred ?? ''} class='size-full object-cover' />
             </div>
-            <p class='mt-1.5 line-clamp-2 text-xs font-medium'>{node.title?.userPreferred ?? ''}</p>
           </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  {#if castMembers.length}
+    <section>
+      <h2 class='flex items-center gap-0.5 text-xl font-bold md:text-2xl'>
+        Cast &amp; Crew
+        <ChevronRight size={20} />
+      </h2>
+      <div class='mt-3 flex gap-4 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden' use:dragScroll>
+        {#each castMembers as member, i (`${member.name}-${i}`)}
+          <div class='flex w-24 shrink-0 flex-col items-center text-center'>
+            <div class='size-24 overflow-hidden rounded-full bg-gradient-to-br from-slate-500 to-slate-800'>
+              {#if member.image}
+                <Load src={member.image} alt={member.name} class='size-full object-cover' />
+              {:else}
+                <span class='flex size-full items-center justify-center text-2xl font-bold text-white'>{castInitials(member.name)}</span>
+              {/if}
+            </div>
+            <p class='mt-2 line-clamp-1 text-sm font-semibold'>{member.name}</p>
+            {#if member.role && member.role !== member.name}
+              <p class='line-clamp-1 text-xs text-muted-foreground'>{member.role}</p>
+            {/if}
+          </div>
         {/each}
       </div>
     </section>

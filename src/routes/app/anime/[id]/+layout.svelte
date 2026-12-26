@@ -9,8 +9,8 @@
   import * as Dialog from '#lib/components/ui/dialog'
   import { playEp } from '#lib/components/ui/player/mediahandler.svelte'
   import { chooseBackdrop, fetchMetadataArtwork, loadLogoDisplayUrl, type MetadataArtwork } from '#lib/metadataApi'
-  import { banner, cover, desc, duration, format, season, status, title } from '#lib/modules/anilist'
-  import { authAggregator, fav, list, of, progress } from '#lib/modules/auth'
+  import { banner, cover, desc, format, title } from '#lib/modules/anilist'
+  import { authAggregator, fav, list, progress } from '#lib/modules/auth'
   import native from '#lib/modules/native'
   import { dragScroll } from '#lib/modules/navigate'
   import { settings, SUPPORTS } from '#lib/modules/settings'
@@ -22,7 +22,6 @@
   $: anime = data.anime
   $: info = data.info
   $: media = $info.data?.Media ?? $anime.Media!
-  $: eps = data.eps
 
   $: trailerId = media.trailer?.id
   let open = false
@@ -125,9 +124,7 @@
   $: ({ r, g, b } = colors(media.coverImage?.color ?? undefined))
 
   $: listStore = list(media)
-  $: ofStore = of(media, eps)
   $: spoiler = $settings.hideSpoilers && ['CURRENT', 'PLANNING'].includes($listStore!)
-  $: underPoweredSpoiler = spoiler && SUPPORTS.isUnderPowered
 
   interface Tag {
     id?: number | null
@@ -141,23 +138,13 @@
 
   $: progressStore = progress(media)
   $: heroTitle = title(media)
-  $: heroMetaLine = [format(media), ...((media.genres ?? []).filter((g): g is string => !!g).slice(0, 2))].join(' · ')
-  let synopsisOpen = false
-  let synopsisFor = -1
-  $: if (media.id !== synopsisFor) {
-    synopsisFor = media.id
-    synopsisOpen = false
-  }
+  $: formatLabel = media.format === 'TV' ? 'TV Show' : format(media)
+  $: countryLabel = media.countryOfOrigin === 'JP' ? 'Anime' : (typeof media.countryOfOrigin === 'string' && media.countryOfOrigin ? media.countryOfOrigin : null)
+  $: heroMetaLine = [formatLabel, countryLabel, (media.genres ?? []).find(g => !!g)].filter((v): v is string => !!v).join(' · ')
+  $: heroBadges = [media.seasonYear ?? media.startDate?.year, media.duration ? `${media.duration}m` : null, media.weightedScore ? `${spoiler ? 50 : media.weightedScore}%` : null].filter((v): v is string | number => v != null).join(' · ')
   $: playEpisodeNum = $listStore === 'COMPLETED' ? 1 : (($progressStore ?? 0) + 1)
   $: playLabel = $listStore === 'COMPLETED' ? 'Rewatch' : ($listStore === 'CURRENT' || $listStore === 'REPEATING' || $listStore === 'PAUSED') ? 'Continue' : 'Watch Now'
   $: isFavorite = fav(media)
-  $: heroChips = [
-    { text: $ofStore ?? duration(media) ?? 'N/A' },
-    { text: format(media) },
-    { text: status(media) },
-    ...(season(media) ? [{ text: season(media) }] : []),
-    ...(media.weightedScore && !underPoweredSpoiler ? [{ text: `${spoiler ? 50 : media.weightedScore}%`, accent: true }] : [])
-  ]
   $: heroTags = (media.tags ?? [])
     .filter((t): t is NonNullable<typeof t> => !!t)
     .sort(sortTags)
@@ -206,11 +193,12 @@
     fallbackBackdropUrl={fallbackBackdrop?.url ?? null}
     titleText={heroTitle}
     metaLine={heroMetaLine}
+    synopsis={desc(media)}
+    metaBadges={heroBadges}
     playLabel={playLabel}
     isFavorite={isFavorite}
     isBookmarked={!!$listStore}
     showTrailer={!!trailerId}
-    scrolled={$hideBanner}
     onPlay={playEpisodeNow}
     onToggleFavorite={toggleFavorite}
     onToggleBookmark={toggleBookmark}
@@ -221,17 +209,6 @@
     onBack={goBack}
   />
   <div class='relative z-10 w-full max-w-[1600px] mx-auto px-4 md:px-14'>
-    <div class='max-w-3xl pt-4'>
-      <p class='whitespace-pre-wrap text-sm leading-relaxed text-foreground/85 md:text-base {synopsisOpen ? '' : 'line-clamp-3'}'>{desc(media)}</p>
-      <button type='button' class='mt-1 text-xs font-bold uppercase tracking-widest text-custom' on:click={() => { synopsisOpen = !synopsisOpen }}>{synopsisOpen ? 'Less' : 'More'}</button>
-    </div>
-    {#if heroChips.length}
-      <div class='mt-4 flex flex-wrap gap-2'>
-        {#each heroChips as chip, i (chip.text + i)}
-          <span class={chip.accent ? 'rounded-full bg-[var(--custom)] px-3 py-1 text-xs font-bold text-contrast md:text-sm' : 'rounded-full border border-border bg-secondary/60 px-3 py-1 text-xs font-semibold text-foreground/85 md:text-sm'}>{chip.text}</span>
-        {/each}
-      </div>
-    {/if}
     {#if heroTags.length}
       <div class='mt-3 flex gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden' use:dragScroll>
         {#each heroTags as tag (tag.key)}
