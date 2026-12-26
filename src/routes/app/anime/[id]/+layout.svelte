@@ -186,7 +186,9 @@
         <div class='flex flex-col gap-1.5 text-center md:text-start w-full'>
           <h2 class='line-clamp-1 text-base md:text-lg font-light text-muted-foreground select-all'>{media.title?.romaji?.toLowerCase().trim() === title(media).toLowerCase().trim() ? nativeTitle : romajiTitle}</h2>
           {#if artwork?.logo && logoLoaded}
-            <Load src={logoDisplayUrl} alt={title(media)} class='max-h-20 md:max-h-28 w-auto max-w-full object-contain drop-shadow-lg' />
+            <div class='flex w-full justify-center'>
+              <Load src={logoDisplayUrl} alt={title(media)} class='block mx-auto max-h-20 md:max-h-28 w-auto max-w-full object-contain drop-shadow-lg' />
+            </div>
           {:else}
             <h1 class='font-black text-3xl md:text-4xl line-clamp-2 text-foreground select-all'>{title(media)}</h1>
           {/if}
