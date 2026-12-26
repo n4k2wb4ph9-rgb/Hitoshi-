@@ -97,6 +97,52 @@ interface MALAnimeListItem {
 
 const MAL_PKCE_STORAGE_KEY = 'mal-oauth-pkce'
 
+// Must match the bundled default client ID in modules/settings/settings.ts
+// (the unexported `malID` const behind the `malClientID` store default).
+const DEFAULT_MAL_CLIENT_ID = 'd93b624a92e431a9b6dfe7a66c0c5bbb'
+
+export interface MALRedirectResolution {
+  redirect: string
+  branch: string
+  clientSource: 'default' | 'custom'
+}
+
+/**
+ * Choose the MAL OAuth `redirect_uri`.
+ *
+ * - Native shell (`isBrowserWeb === false`): legacy upstream values,
+ *   unchanged (`hayase://authorize/` on iOS, localhost in dev, hayase.app
+ *   in prod) — the shell handles those schemes/hosts itself.
+ * - Web fork: `VITE_AUTH_REDIRECT` env override wins when set (deployment
+ *   config — set only together with a matching MAL registration, and bake
+ *   it in before build). Otherwise the origin-derived
+ *   `<origin>/authorize` is used ONLY for a custom MAL client ID, because
+ *   MAL validates redirect_uri against the client registration: the
+ *   bundled default client is registered for hayase.app, so switching it
+ *   to this origin would silently break the default flow. Default-client
+ *   web stays on legacy values and `login()` logs a warning explaining
+ *   the registration step needed to unlock the origin redirect.
+ */
+export function resolveMALRedirect (input: { isBrowserWeb: boolean, isIOS: boolean, dev: boolean, clientID: string, origin: string, envRedirect?: string }): MALRedirectResolution {
+  const clientSource: MALRedirectResolution['clientSource'] = input.clientID.trim() === DEFAULT_MAL_CLIENT_ID ? 'default' : 'custom'
+  const legacy = input.isIOS ? 'hayase://authorize/' : input.dev ? 'http://localhost:7344' : 'https://hayase.app'
+
+  if (!input.isBrowserWeb) {
+    return {
+      redirect: legacy,
+      branch: input.isIOS ? 'native-ios' : input.dev ? 'native-dev' : 'native-prod',
+      clientSource
+    }
+  }
+
+  const envRedirect = input.envRedirect?.trim()
+  if (envRedirect) return { redirect: envRedirect, branch: 'web-env-override', clientSource }
+  if (clientSource === 'custom' && input.origin) {
+    return { redirect: `${input.origin}/authorize`, branch: 'web-origin-custom-client', clientSource }
+  }
+  return { redirect: legacy, branch: 'web-default-client-legacy', clientSource }
+}
+
 const ENDPOINTS = {
   API_BASE: 'https://api.myanimelist.net/v2',
   API_OAUTH: 'https://myanimelist.net/v1/oauth2/token',
@@ -281,15 +327,20 @@ export default new class MALSync {
     const state = crypto.randomUUID().replaceAll('-', '')
     const challenge = (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', '')
 
-    // Follow-up (intentionally NOT changed here): deriving redirect_uri
-    // from window.location.origin only works with a user-owned MAL client
-    // ID registered MAL-side for this fork's origin (Settings → Accounts).
-    // The bundled default client is presumably registered for hayase.app,
-    // so origin-deriving here would break the default-client flow. Land
-    // that change gated on a custom client ID plus captured evidence
-    // from the [MAL OAuth] logs below.
-    const redirect = SUPPORTS.isIOS ? 'hayase://authorize/' : dev ? 'http://localhost:7344' : 'https://hayase.app'
-    const redirectBranch = SUPPORTS.isIOS ? 'ios-custom-scheme' : dev ? 'dev' : 'prod'
+    // Redirect selection is gated in resolveMALRedirect() (see its docs):
+    // native shell keeps legacy values; the web fork uses our own origin
+    // only with a custom MAL client ID (or VITE_AUTH_REDIRECT), because
+    // MAL validates redirect_uri against the client registration and the
+    // bundled default client is registered for hayase.app.
+    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    const { redirect, branch: redirectBranch, clientSource } = resolveMALRedirect({
+      isBrowserWeb: native.isApp === 'browser',
+      isIOS: SUPPORTS.isIOS,
+      dev,
+      clientID,
+      origin,
+      envRedirect: import.meta.env.VITE_AUTH_REDIRECT
+    })
 
     // Persist PKCE verifier + state so they survive the popup round-trip
     // even if the opener context is reloaded or evicted (mobile browsers).
@@ -297,7 +348,11 @@ export default new class MALSync {
       globalThis.sessionStorage?.setItem(MAL_PKCE_STORAGE_KEY, JSON.stringify({ state, verifier: challenge, createdAt: Date.now() }))
     } catch {}
 
-    console.info(`[MAL OAuth] login start redirect_uri=${redirect} branch=${redirectBranch} isIOS=${SUPPORTS.isIOS} challenge_len=${challenge.length} state_len=${state.length}`)
+    console.info(`[MAL OAuth] login start client_source=${clientSource} redirect_uri=${redirect} branch=${redirectBranch} isIOS=${SUPPORTS.isIOS} challenge_len=${challenge.length} state_len=${state.length}`)
+
+    if (native.isApp === 'browser' && clientSource === 'default' && redirectBranch === 'web-default-client-legacy') {
+      console.warn(`[MAL OAuth] default MAL client in use: redirect_uri=${redirect} is the legacy registered redirect, so callback delivery on this origin (${origin || 'unknown'}) may fail. Register your own MAL app with redirect URI ${origin}/authorize and set its client ID in Settings → Accounts to enable the origin redirect.`)
+    }
 
     const authorizeUrl = `${ENDPOINTS.API_AUTHORIZE}?response_type=code&client_id=${clientID}&state=${state}&code_challenge=${challenge}&code_challenge_method=plain&redirect_uri=${redirect}`
 
