@@ -28,11 +28,12 @@
   }
 
   $: isHome = $page.route.id === '/app/home'
+  $: isAnimeDetail = $page.route.id?.startsWith('/app/anime/') ?? false
 </script>
 
 <svelte:window use:outsideclick />
 
-{#if !$breakpoints.md}
+{#if !isAnimeDetail && !$breakpoints.md}
   <div class='shrink-0 z-50 bg-background absolute left-4 bottom-4 size-[64px] flex flex-col items-end justify-end rounded-md overflow-clip transition-[width,height] group-fullscreen/fullscreen:hidden' class:!w-[176px]={open} class:!h-[240px]={open} bind:this={container}>
     <div class='p-2 grid grid-cols-3 gap-2 shrink-0'>
       <slot />
@@ -45,7 +46,7 @@
       {/if}
     </Button>
   </div>
-{:else}
+{:else if !isAnimeDetail}
   <div class='w-14 p-2 md:pl-0 flex flex-col z-10 shrink-0 {isHome ? 'bg-background' : '' } gap-2 group-fullscreen/fullscreen:hidden'>
     <slot />
   </div>
