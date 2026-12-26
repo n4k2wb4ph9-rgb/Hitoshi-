@@ -9,12 +9,13 @@
   import * as Dialog from '#lib/components/ui/dialog'
   import { playEp } from '#lib/components/ui/player/mediahandler.svelte'
   import { chooseBackdrop, fetchMetadataArtwork, loadLogoDisplayUrl, type MetadataArtwork } from '#lib/metadataApi'
-  import { banner, cover, desc, duration, format, season, status, title, client } from '#lib/modules/anilist'
+  import { banner, cover, desc, duration, format, season, status, title } from '#lib/modules/anilist'
   import { authAggregator, fav, list, of, progress } from '#lib/modules/auth'
   import native from '#lib/modules/native'
   import { dragScroll } from '#lib/modules/navigate'
   import { settings, SUPPORTS } from '#lib/modules/settings'
-  import { breakpoints, colors } from '#lib/utils'
+  import { breakpoints, cn, colors } from '#lib/utils'
+  import { goto } from '$app/navigation'
 
   export let data: LayoutData
 
@@ -121,13 +122,6 @@
     hideBanner.value = target.scrollTop > 100
   }
 
-  const viewer = client.client.viewer
-
-  $: followerEntries = ($viewer?.viewer?.id && $info.data?.following?.mediaList?.filter(e => e?.user?.id !== $viewer.viewer?.id)) || []
-
-  $: nativeTitle = media.title?.native ?? media.title?.romaji ?? ''
-  $: romajiTitle = media.title?.romaji ?? media.title?.native ?? ''
-
   $: ({ r, g, b } = colors(media.coverImage?.color ?? undefined))
 
   $: listStore = list(media)
@@ -147,7 +141,13 @@
 
   $: progressStore = progress(media)
   $: heroTitle = title(media)
-  $: heroSubtitle = media.title?.romaji?.toLowerCase().trim() === title(media).toLowerCase().trim() ? nativeTitle : romajiTitle
+  $: heroMetaLine = [format(media), ...((media.genres ?? []).filter((g): g is string => !!g).slice(0, 2))].join(' · ')
+  let synopsisOpen = false
+  let synopsisFor = -1
+  $: if (media.id !== synopsisFor) {
+    synopsisFor = media.id
+    synopsisOpen = false
+  }
   $: playEpisodeNum = $listStore === 'COMPLETED' ? 1 : (($progressStore ?? 0) + 1)
   $: playLabel = $listStore === 'COMPLETED' ? 'Rewatch' : ($listStore === 'CURRENT' || $listStore === 'REPEATING' || $listStore === 'PAUSED') ? 'Continue' : 'Watch Now'
   $: isFavorite = fav(media)
@@ -192,6 +192,11 @@
   async function openExternal (url: string) {
     await native.openURL(url)
   }
+
+  function goBack () {
+    if (typeof window !== 'undefined' && window.history.length > 1) window.history.back()
+    else goto('/#/app/home')
+  }
 </script>
 
 <div class='relative min-w-0 -ml-14 pl-14 grow items-center flex flex-col h-full overflow-y-auto pb-10' use:dragScroll on:scroll={handleScroll} style:--custom={media.coverImage?.color ?? '#fff'} style:--red={r} style:--green={g} style:--blue={b}>
@@ -200,17 +205,12 @@
     logoUrl={artwork?.logo && logoLoaded ? logoDisplayUrl : null}
     fallbackBackdropUrl={fallbackBackdrop?.url ?? null}
     titleText={heroTitle}
-    subtitleText={heroSubtitle}
-    chips={heroChips}
-    genres={media.genres?.flatMap(g => g ? [g] : []) ?? []}
-    tags={heroTags}
-    description={desc(media)}
+    metaLine={heroMetaLine}
     playLabel={playLabel}
     isFavorite={isFavorite}
     isBookmarked={!!$listStore}
     showTrailer={!!trailerId}
     scrolled={$hideBanner}
-    followers={followerEntries.flatMap(e => e?.user ? [e.user] : [])}
     onPlay={playEpisodeNow}
     onToggleFavorite={toggleFavorite}
     onToggleBookmark={toggleBookmark}
@@ -218,8 +218,29 @@
     onShare={share}
     onTrailer={() => { open = true }}
     onOpenExternal={openExternal}
+    onBack={goBack}
   />
   <div class='relative z-10 w-full max-w-[1600px] mx-auto px-4 md:px-14'>
+    <div class='max-w-3xl pt-4'>
+      <p class='whitespace-pre-wrap text-sm leading-relaxed text-foreground/85 md:text-base {synopsisOpen ? '' : 'line-clamp-3'}'>{desc(media)}</p>
+      <button type='button' class='mt-1 text-xs font-bold uppercase tracking-widest text-custom' on:click={() => { synopsisOpen = !synopsisOpen }}>{synopsisOpen ? 'Less' : 'More'}</button>
+    </div>
+    {#if heroChips.length}
+      <div class='mt-4 flex flex-wrap gap-2'>
+        {#each heroChips as chip, i (chip.text + i)}
+          <span class={chip.accent ? 'rounded-full bg-[var(--custom)] px-3 py-1 text-xs font-bold text-contrast md:text-sm' : 'rounded-full border border-border bg-secondary/60 px-3 py-1 text-xs font-semibold text-foreground/85 md:text-sm'}>{chip.text}</span>
+        {/each}
+      </div>
+    {/if}
+    {#if heroTags.length}
+      <div class='mt-3 flex gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden' use:dragScroll>
+        {#each heroTags as tag (tag.key)}
+          <button type='button' class='shrink-0 rounded-full border border-border bg-secondary/60 px-3 py-1 text-xs text-foreground/80 transition hover:bg-secondary' on:click={() => goto('/#/app/search', { state: { search: { tag: [tag.text] } } })}>
+            <span class={cn('transition-[filter]', tag.blurred && 'blur-[3px]', tag.hiddenText && 'text-transparent selection:text-muted-foreground')}>{tag.text}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
     <slot />
   </div>
 </div>
