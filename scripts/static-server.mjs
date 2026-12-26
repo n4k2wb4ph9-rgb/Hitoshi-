@@ -86,20 +86,25 @@ async function handleMALProxy(req, res, target) {
       if (typeof value === 'string') headers[key] = value
     }
 
-    // MAL confidential clients must authenticate at the token endpoint
-    // (authorization_code and refresh_token grants). The browser sends only
-    // client_id + grant fields; when MAL_CLIENT_SECRET is configured on the
-    // server (Render Environment, never committed or sent to the browser),
-    // inject it here server-side (MAL authorization Scheme 2). The secret
-    // value is never logged.
+    // MAL clients must authenticate at the token endpoint
+    // (authorization_code and refresh_token grants). Use MAL authorization
+    // Scheme 1 (HTTP Basic: client_id as username, client_secret as
+    // password — empty when the app has no secret) server-side, so the
+    // browser never holds the secret. MAL_CLIENT_SECRET comes from the
+    // server environment (Render Environment; never committed, sent to the
+    // browser, or logged). Scheme 1 requests must not include client_secret
+    // in the body, so strip it if present.
     let forwardedBody = body
-    if (target === MAL_TOKEN_URL && process.env.MAL_CLIENT_SECRET) {
+    if (target === MAL_TOKEN_URL) {
       try {
         const params = new URLSearchParams(body.toString('utf8'))
-        params.set('client_secret', process.env.MAL_CLIENT_SECRET)
+        const clientId = params.get('client_id') || process.env.MAL_CLIENT_ID || ''
+        params.delete('client_secret')
         forwardedBody = Buffer.from(params.toString())
+        const secret = process.env.MAL_CLIENT_SECRET || ''
+        headers.authorization = `Basic ${Buffer.from(`${clientId}:${secret}`).toString('base64')}`
         headers['content-type'] = headers['content-type'] || 'application/x-www-form-urlencoded'
-        console.info('MAL proxy: injected client_secret for token request')
+        console.info('MAL proxy: applied client authentication (Basic) for token request')
       } catch {
         // fall through with the original body
       }

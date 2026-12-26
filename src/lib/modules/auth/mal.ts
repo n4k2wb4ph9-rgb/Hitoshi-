@@ -159,10 +159,11 @@ const ENDPOINTS = {
  * (`authMAL resolved ... state_matches=true`) and dispatched the token
  * POST, but the cross-origin fetch itself failed with Safari's
  * "Load failed" before any HTTP response. Native shells are unaffected:
- * they keep direct https (or cors:// on iOS) from `_request`. For
- * confidential MAL clients the proxy also injects `client_secret`
- * server-side from its MAL_CLIENT_SECRET env var (never in the browser),
- * which MAL requires for both authorization_code and refresh_token grants.
+ * they keep direct https (or cors:// on iOS) from `_request`. For token
+ * grants the proxy also applies MAL client authentication server-side
+ * (Basic scheme; secret from its MAL_CLIENT_SECRET env var when the app
+ * has one, never in the browser), which MAL requires for both
+ * authorization_code and refresh_token grants.
  */
 export function browserMALProxyTarget (url: string | URL): string | URL {
   try {
