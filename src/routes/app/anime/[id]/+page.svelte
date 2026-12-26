@@ -5,6 +5,7 @@
   import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical'
   import Maximize2 from '@lucide/svelte/icons/maximize-2'
   import Play from '@lucide/svelte/icons/play'
+  import Share2 from '@lucide/svelte/icons/share-2'
   import { SvelteFlowProvider } from '@xyflow/svelte'
   import { onMount } from 'svelte'
 
@@ -19,8 +20,9 @@
   import * as Tabs from '#lib/components/ui/tabs'
   import { Themes } from '#lib/components/ui/themes'
   import '@xyflow/svelte/dist/style.css'
-  import { list, progress } from '#lib/modules/auth'
+  import { authAggregator, list, progress } from '#lib/modules/auth'
   import { makeEpisodeList } from '#lib/modules/extensions'
+  import native from '#lib/modules/native'
   import { dragScroll } from '#lib/modules/navigate'
   import { settings } from '#lib/modules/settings'
   import { cn } from '#lib/utils'
@@ -54,9 +56,30 @@
   $: progressStore = progress(media)
   $: watchedProgress = $statusStore === 'COMPLETED' ? 0 : ($progressStore ?? 0)
 
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+  function formatReleased (d?: { year?: number | null, month?: number | null, day?: number | null } | null) {
+    if (!d?.year) return undefined
+    const parts: string[] = []
+    if (d.month) parts.push(MONTHS[d.month - 1] ?? '')
+    if (d.day) parts.push(`${d.day},`)
+    parts.push(`${d.year}`)
+    return parts.filter(Boolean).join(' ')
+  }
+
+  $: releasedLabel = formatReleased(media.startDate) ?? (media.seasonYear ? `${media.seasonYear}` : undefined)
+  $: regionLabel = media.countryOfOrigin === 'JP' ? 'Japan' : media.countryOfOrigin === 'CN' ? 'China' : media.countryOfOrigin === 'KR' ? 'South Korea' : (typeof media.countryOfOrigin === 'string' && media.countryOfOrigin ? media.countryOfOrigin : undefined)
+
+  $: infoRows = [
+    { label: 'Studio', value: media.studios?.nodes?.[0]?.name },
+    { label: 'Released', value: releasedLabel },
+    { label: 'Rated', value: media.isAdult ? '18+' : undefined },
+    { label: 'Region of Origin', value: regionLabel }
+  ].filter((r): r is { label: string, value: string } => !!r.value)
+
   $: relatedNodes = (media.relations?.edges ?? []).flatMap(edge => {
     const node = edge?.node
-    return node?.coverImage?.extraLarge ? [node] : []
+    return node?.coverImage?.extraLarge ? [{ node, relationType: edge?.relationType ?? '' }] : []
   })
 
   interface CastPerson {
@@ -128,9 +151,60 @@
     value = tab
     showAll = true
   }
+
+  let openEpMenu: number | null = null
+
+  function toggleEpMenu (episode: number) {
+    openEpMenu = openEpMenu === episode ? null : episode
+  }
+
+  async function markEpisodeWatched (episode: number) {
+    await authAggregator.entry({ id: media.id, status: $statusStore ?? 'CURRENT', progress: episode })
+  }
+
+  function shareEpisode (ep: { episode: number, title?: { en?: string | null } | null }) {
+    native.share({
+      title: `${media.title?.romaji ?? ''} — Episode ${ep.episode}`,
+      text: ep.title?.en ?? '',
+      url: `https://hayase.watch/anime/${media.id}`
+    })
+  }
+
+  function handleWindowClick (event: MouseEvent) {
+    if (!openEpMenu) return
+    if ((event.target as HTMLElement).closest('.ep-card')) return
+    openEpMenu = null
+  }
+
+  function formatAirDate (d?: string | Date | null) {
+    if (!d) return ''
+    const date = new Date(d)
+    if (Number.isNaN(date.getTime())) return ''
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+  }
+
+  function formatRelation (relationType?: string | null) {
+    if (!relationType) return ''
+    return relationType.replace(/_/g, ' ').toLowerCase().replace(/^\w|\s\w/g, c => c.toUpperCase())
+  }
 </script>
 
+<svelte:window on:click={handleWindowClick} />
+
 <div class='flex flex-col gap-10'>
+  {#if infoRows.length}
+    <section>
+      <dl class='flex flex-col gap-4'>
+        {#each infoRows as row (row.label)}
+          <div>
+            <dt class='text-[15px] font-bold text-white'>{row.label}</dt>
+            <dd class='mt-0.5 text-[15px] text-white/55'>{row.value}</dd>
+          </div>
+        {/each}
+      </dl>
+    </section>
+  {/if}
+
   {#if episodeList?.length}
     <section>
       <h2 class='text-xl font-bold md:text-2xl'>Season 1</h2>
@@ -139,7 +213,7 @@
           {@const watched = watchedProgress >= ep.episode}
           {@const epSpoiler = !watched && $statusStore !== 'COMPLETED' && $statusStore !== 'REPEATING' && $settings.hideSpoilers}
           {@const runtime = ep.length ?? ep.runtime ?? media.duration}
-          <button type='button' class='group relative aspect-video w-[78vw] max-w-[330px] shrink-0 snap-start overflow-hidden rounded-xl bg-secondary text-left' on:click={() => playEpisode(ep.episode)}>
+          <div class='group relative aspect-video w-[85%] max-w-[350px] shrink-0 snap-start overflow-hidden rounded-2xl bg-secondary'>
             {#if ep.image}
               <Load src={ep.image} alt='' class={cn('absolute inset-0 size-full object-cover transition-[filter]', epSpoiler && 'blur-[6px]')} />
             {:else}
@@ -147,27 +221,48 @@
                 <Play size={24} />
               </div>
             {/if}
-            <div class='absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent' />
-            <div class='absolute inset-x-0 bottom-0 p-3'>
-              <p class='text-[11px] font-bold uppercase tracking-widest text-white/75'>Episode {ep.episode}</p>
-              <p class={cn('mt-0.5 line-clamp-1 text-[15px] font-bold text-white', epSpoiler && 'blur-[3px]')}>{ep.title?.en ?? ''}</p>
+            <div class='absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent' />
+            <button type='button' aria-label={`Play episode ${ep.episode}`} class='absolute inset-0' on:click={() => playEpisode(ep.episode)} />
+            <p class='absolute left-3.5 top-3 text-[11px] font-bold uppercase tracking-widest text-white/80'>
+              Episode {ep.episode}
+              {#if ep.airdate ?? ep.airingAt}
+                <span class='ml-2 font-semibold normal-case tracking-normal text-white/60'>{formatAirDate(ep.airdate ?? ep.airingAt)}</span>
+              {/if}
+            </p>
+            <div class='pointer-events-none absolute inset-x-0 bottom-0 p-3.5'>
+              <p class={cn('line-clamp-1 text-[17px] font-bold text-white', epSpoiler && 'blur-[3px]')}>{ep.title?.en ?? ''}</p>
               <p class={cn('mt-0.5 line-clamp-2 text-[13px] leading-snug text-white/80', epSpoiler && 'blur-[3px]')}>{ep.summary ?? ''}</p>
-              <div class='mt-1.5 flex items-center justify-between'>
-                <span class='flex items-center gap-1 text-[13px] font-semibold text-white/90'>
+              <div class='mt-2 flex items-center justify-between'>
+                <span class='flex items-center gap-1.5 text-[13px] font-semibold text-white/90'>
                   {#if runtime}
                     <Maximize2 size={12} />
                     {runtime}m
                   {/if}
                 </span>
-                <EllipsisVertical size={16} class='rotate-90 text-white/70' />
+                <button type='button' aria-label='Episode options' aria-haspopup='menu' aria-expanded={openEpMenu === ep.episode} class='pointer-events-auto flex size-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/10' on:click|stopPropagation={() => toggleEpMenu(ep.episode)}>
+                  <EllipsisVertical size={16} class='rotate-90' />
+                </button>
               </div>
             </div>
+            {#if openEpMenu === ep.episode}
+              <div role='menu' class='absolute bottom-14 right-2 z-20 w-48 rounded-xl border border-white/10 bg-neutral-900/95 p-1 shadow-2xl backdrop-blur'>
+                <button type='button' role='menuitem' class='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-white/90 transition hover:bg-white/10' on:click={() => { openEpMenu = null; playEpisode(ep.episode) }}>
+                  <Play size={15} /> Go to Episode
+                </button>
+                <button type='button' role='menuitem' class='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-white/90 transition hover:bg-white/10' on:click={() => { openEpMenu = null; markEpisodeWatched(ep.episode) }}>
+                  <Check size={15} /> Mark as Watched
+                </button>
+                <button type='button' role='menuitem' class='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-white/90 transition hover:bg-white/10' on:click={() => { openEpMenu = null; shareEpisode(ep) }}>
+                  <Share2 size={15} /> Share
+                </button>
+              </div>
+            {/if}
             {#if watched}
               <span class='absolute right-2 top-2 flex size-5 items-center justify-center rounded-full bg-black/60 text-white'>
                 <Check size={12} />
               </span>
             {/if}
-          </button>
+          </div>
         {/each}
       </div>
     </section>
@@ -180,11 +275,15 @@
         <ChevronRight size={20} />
       </button>
       <div class='mt-3 flex gap-3 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden' use:dragScroll>
-        {#each relatedNodes as node (node.id)}
-          <button type='button' class='w-32 shrink-0 sm:w-36' on:click={() => goto(`/#/app/anime/${node.id}`)}>
+        {#each relatedNodes as related (related.node.id)}
+          <button type='button' class='w-32 shrink-0 snap-start text-left sm:w-36' on:click={() => goto(`/#/app/anime/${related.node.id}`)}>
             <div class='aspect-[2/3] w-full overflow-hidden rounded-xl bg-secondary'>
-              <Load src={node.coverImage?.extraLarge ?? ''} alt={node.title?.userPreferred ?? ''} class='size-full object-cover' />
+              <Load src={related.node.coverImage?.extraLarge ?? ''} alt={related.node.title?.userPreferred ?? ''} class='size-full object-cover' />
             </div>
+            <p class='mt-2 line-clamp-2 text-[13px] font-semibold leading-tight'>{related.node.title?.userPreferred ?? ''}</p>
+            {#if related.relationType}
+              <p class='mt-0.5 text-xs text-muted-foreground'>{formatRelation(related.relationType)}</p>
+            {/if}
           </button>
         {/each}
       </div>
@@ -199,15 +298,15 @@
       </h2>
       <div class='mt-3 flex gap-4 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden' use:dragScroll>
         {#each castMembers as member, i (`${member.name}-${i}`)}
-          <div class='flex w-24 shrink-0 flex-col items-center text-center'>
-            <div class='size-24 overflow-hidden rounded-full bg-gradient-to-br from-slate-500 to-slate-800'>
+          <div class='flex w-20 shrink-0 flex-col items-center text-center'>
+            <div class='size-20 overflow-hidden rounded-full bg-gradient-to-br from-slate-500 to-slate-800'>
               {#if member.image}
                 <Load src={member.image} alt={member.name} class='size-full object-cover' />
               {:else}
-                <span class='flex size-full items-center justify-center text-2xl font-bold text-white'>{castInitials(member.name)}</span>
+                <span class='flex size-full items-center justify-center text-[22px] font-bold text-white'>{castInitials(member.name)}</span>
               {/if}
             </div>
-            <p class='mt-2 line-clamp-1 text-sm font-semibold'>{member.name}</p>
+            <p class='mt-2 line-clamp-1 text-[13px] font-medium'>{member.name}</p>
             {#if member.role && member.role !== member.name}
               <p class='line-clamp-1 text-xs text-muted-foreground'>{member.role}</p>
             {/if}

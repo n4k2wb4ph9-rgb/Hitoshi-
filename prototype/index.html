@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Anime Details — Visual Prototype</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scrollbar-width: none; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #0a0a0a; color: #fff; -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; }
+  .hidden { display: none !important; }
+
+  /* ---------- app column ---------- */
+  #app { position: relative; margin: 0 auto; width: 100%; max-width: 430px; background: #000; box-shadow: 0 0 80px rgba(0,0,0,.8); }
+
+  /* ---------- hero ---------- */
+  #hero { position: relative; display: flex; flex-direction: column; overflow: hidden; }
+  .hero-zone { min-height: 68vh; min-height: 68svh; }
+  #heroArtWrap { position: absolute; inset: 0; will-change: transform; }
+  #heroArt { position: absolute; inset: 0; background: #222; }
+  @keyframes kenburns { from { transform: scale(1.03); } to { transform: scale(1.12); } }
+  .hero-art-inner { animation: kenburns 26s ease-in-out infinite alternate; will-change: transform; }
+  .grad-top { position: absolute; left: 0; right: 0; top: 0; height: 128px; background: linear-gradient(to bottom, rgba(0,0,0,.35), transparent); pointer-events: none; }
+  .grad-bottom { position: absolute; left: 0; right: 0; bottom: 0; height: 46%; background: linear-gradient(to top, #000 0%, rgba(0,0,0,.45) 55%, transparent 100%); pointer-events: none; }
+  .hero-content { position: relative; z-index: 10; margin-top: auto; display: flex; flex-direction: column; align-items: center; padding: 0 20px 28px; }
+  #heroTitleBlock { display: flex; flex-direction: column; align-items: center; will-change: transform, opacity; }
+  .meta-line { margin-top: 16px; display: flex; align-items: center; font-size: 15px; font-weight: 700; letter-spacing: .02em; color: #fff; text-shadow: 0 1px 10px rgba(0,0,0,.45); }
+  .provider { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; }
+  .provider-badge { width: 22px; height: 22px; border-radius: 9999px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #38bdf8, #1d4ed8); }
+
+  /* logo treatments */
+  .logo-circles { display: flex; align-items: center; gap: 6px; }
+  .logo-circle { display: flex; align-items: center; justify-content: center; border-radius: 9999px; border: 2.5px solid rgba(255,255,255,.8); color: #fff; font-weight: 300; text-shadow: 0 1px 6px rgba(0,0,0,.4); }
+  .logo-wordmark { text-align: center; font-weight: 900; color: #fff; text-shadow: 0 2px 22px rgba(0,0,0,.6); }
+  .logo-wordmark.big { font-size: 44px; letter-spacing: .3em; }
+  .logo-wordmark.small { font-size: 13px; letter-spacing: .35em; }
+  .logo-text-big { max-width: 340px; text-align: center; font-size: 32px; font-weight: 800; line-height: 1.2; color: #fff; text-shadow: 0 2px 18px rgba(0,0,0,.55); }
+  .logo-text-small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 700; color: #fff; }
+
+  /* ---------- fixed chrome ---------- */
+  .glass-btn {
+    width: 44px; height: 44px; border-radius: 9999px; position: absolute;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; background: rgba(28,28,30,.38); border: 1px solid rgba(255,255,255,.35);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    transition: transform .15s ease, opacity .2s ease; cursor: pointer;
+  }
+  .glass-btn:active { transform: scale(.94); }
+  .pos-left { left: 12px; } .pos-right { right: 12px; } .pe-auto { pointer-events: auto; }
+  #circlesWrap { position: fixed; left: 0; right: 0; top: 0; z-index: 30; pointer-events: none; transition: opacity .2s ease; }
+  .circles-inner { position: relative; margin: 0 auto; width: 100%; max-width: 430px; }
+
+  #stickyBar { position: fixed; left: 0; right: 0; top: 0; z-index: 40; opacity: 0; pointer-events: none; will-change: transform, opacity; }
+  .bar-inner { position: relative; margin: 0 auto; width: 100%; max-width: 430px; height: 54px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; background: rgba(0,0,0,.45); border-bottom: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+  .bar-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #fff; background: none; border: none; cursor: pointer; }
+  #stickyLogo { position: absolute; left: 50%; transform: translateX(-50%); max-width: 55%; pointer-events: none; }
+
+  #variantSelect { position: fixed; right: 12px; top: 76px; z-index: 50; border-radius: 9999px; border: 1px solid rgba(255,255,255,.2); background: rgba(0,0,0,.5); padding: 6px 10px; font-size: 11px; font-weight: 500; color: rgba(255,255,255,.8); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  #toast { position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%); z-index: 60; border-radius: 9999px; background: rgba(255,255,255,.15); padding: 8px 16px; font-size: 13px; font-weight: 500; color: #fff; opacity: 0; transition: opacity .2s; pointer-events: none; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); white-space: nowrap; }
+
+  /* ---------- feed ---------- */
+  .feed { position: relative; background: #000; padding: 0 20px 80px; }
+  .action-row { display: flex; align-items: center; gap: 12px; padding-top: 24px; }
+  #ctaBtn { height: 50px; flex: 1; min-width: 0; border-radius: 9999px; background: #fff; color: #000; font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; border: none; cursor: pointer; transition: transform .15s ease; }
+  #ctaBtn:active { transform: scale(.98); }
+  #ctaLabel { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .circle-btn { width: 50px; height: 50px; flex-shrink: 0; border-radius: 9999px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.15); color: #fff; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); cursor: pointer; transition: transform .15s ease; }
+  .circle-btn:active { transform: scale(.95); }
+  .menu-wrap { position: relative; flex-shrink: 0; }
+  #overflowMenu { display: none; position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 240px; border-radius: 16px; border: 1px solid rgba(255,255,255,.1); background: rgba(23,23,23,.95); padding: 6px; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 12px 40px rgba(0,0,0,.55); }
+  #overflowMenu.open { display: block; }
+  .menu-item { display: flex; width: 100%; align-items: center; gap: 12px; border-radius: 12px; padding: 10px 12px; font-size: 14px; color: rgba(255,255,255,.9); background: none; border: none; cursor: pointer; text-align: left; }
+  .menu-item:hover { background: rgba(255,255,255,.1); }
+  .menu-item .ext { margin-left: auto; color: rgba(255,255,255,.4); display: flex; }
+  .menu-divider { height: 1px; background: rgba(255,255,255,.1); margin: 4px 0; }
+
+  .synopsis { margin-top: 20px; }
+  #synopsisText { font-size: 15px; line-height: 1.625; color: rgba(255,255,255,.7); }
+  .line-clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #moreBtn { float: right; margin-left: 12px; margin-top: 3px; border-radius: 9999px; background: rgba(255,255,255,.15); padding: 4px 10px; font-size: 11px; font-weight: 700; letter-spacing: .05em; color: #fff; border: none; cursor: pointer; }
+
+  #pillsRow { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { border-radius: 9999px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.06); padding: 4px 10px; font-size: 12px; font-weight: 500; color: rgba(255,255,255,.6); }
+
+  .info { margin-top: 36px; }
+  #infoRows { display: flex; flex-direction: column; gap: 16px; }
+  .info-row dt { font-size: 15px; font-weight: 700; color: #fff; }
+  .info-row dd { margin-top: 2px; font-size: 15px; color: rgba(255,255,255,.55); }
+
+  .section { margin-top: 44px; }
+  .sec-title { font-size: 22px; font-weight: 700; }
+  .sec-head { display: flex; align-items: center; gap: 2px; }
+  .rail { display: flex; gap: 12px; overflow-x: auto; padding: 12px 20px 4px; margin: 0 -20px; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .rail::-webkit-scrollbar { display: none; }
+
+  .ep-card { position: relative; aspect-ratio: 16 / 9; width: 85%; max-width: 350px; flex-shrink: 0; scroll-snap-align: start; overflow: hidden; border-radius: 16px; background: #171717; }
+  .ep-still { position: absolute; inset: 0; }
+  .ep-scrim { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.85) 0%, rgba(0,0,0,.3) 55%, transparent 100%); }
+  .ep-top { position: absolute; left: 14px; top: 12px; font-size: 11px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: rgba(255,255,255,.8); }
+  .ep-top span { margin-left: 8px; font-weight: 600; text-transform: none; letter-spacing: normal; color: rgba(255,255,255,.6); }
+  .ep-body { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px; }
+  .ep-title { font-size: 17px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ep-desc { margin-top: 2px; font-size: 13px; line-height: 1.35; color: rgba(255,255,255,.75); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .ep-foot { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; }
+  .ep-runtime { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.9); }
+  .ep-menu-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 9999px; color: rgba(255,255,255,.85); background: none; border: none; cursor: pointer; }
+  .ep-menu-btn:hover { background: rgba(255,255,255,.1); }
+  .ep-watched { position: absolute; right: 10px; top: 10px; width: 20px; height: 20px; display: none; align-items: center; justify-content: center; border-radius: 9999px; background: rgba(0,0,0,.6); color: #fff; }
+  .ep-watched.on { display: flex; }
+  .ep-menu { display: none; position: absolute; right: 8px; bottom: 56px; z-index: 20; width: 192px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(23,23,23,.95); padding: 4px; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 12px 40px rgba(0,0,0,.55); }
+  .ep-menu.open { display: block; }
+  .ep-menu-item { display: flex; width: 100%; align-items: center; gap: 10px; border-radius: 8px; padding: 8px 10px; font-size: 13px; color: rgba(255,255,255,.9); background: none; border: none; cursor: pointer; text-align: left; }
+  .ep-menu-item:hover { background: rgba(255,255,255,.1); }
+
+  .rel-card { width: 128px; flex-shrink: 0; scroll-snap-align: start; text-align: left; background: none; border: none; cursor: pointer; padding: 0; }
+  .rel-poster { position: relative; display: block; aspect-ratio: 2 / 3; width: 100%; overflow: hidden; border-radius: 12px; }
+  .rel-poster span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 44px; font-weight: 900; color: rgba(255,255,255,.25); }
+  .rel-title { margin-top: 8px; font-size: 13px; font-weight: 600; line-height: 1.25; color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .rel-type { margin-top: 2px; font-size: 12px; color: rgba(255,255,255,.45); }
+
+  .cast-item { width: 80px; flex-shrink: 0; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .cast-photo { width: 80px; height: 80px; border-radius: 9999px; overflow: hidden; display: block; }
+  .cast-initials { width: 80px; height: 80px; border-radius: 9999px; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; color: #fff; background: linear-gradient(145deg, #4b4560, #2b2838); }
+  .cast-name { margin-top: 8px; width: 100%; font-size: 13px; font-weight: 500; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cast-role { width: 100%; font-size: 12px; color: rgba(255,255,255,.45); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proto-note { margin-top: 16px; font-size: 11px; color: rgba(255,255,255,.35); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero-art-inner { animation: none; }
+    * { transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- =============================== APP COLUMN =============================== -->
+<div id="app">
+
+  <!-- ============================ HERO (zone 1) ============================ -->
+  <section id="hero" class="hero-zone">
+    <div id="heroArtWrap">
+      <div id="heroArt" class="hero-art-inner"></div>
+    </div>
+    <div class="grad-top"></div>
+    <div class="grad-bottom"></div>
+
+    <div class="hero-content">
+      <div id="heroTitleBlock">
+        <div id="heroLogo"></div>
+        <p class="meta-line">
+          <span id="metaLine"></span>
+          <span class="provider" title="Provider (placeholder only)">
+            <span class="provider-badge"><svg width="8" height="9" viewBox="0 0 8 10" fill="white"><path d="M0 0l8 5-8 5z"/></svg></span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>
+          </span>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ FEED (zone 2) ============================ -->
+  <main class="feed">
+    <div class="action-row">
+      <button id="ctaBtn" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4.5v15l13-7.5z"/></svg>
+        <span id="ctaLabel">Continue</span>
+      </button>
+      <button id="watchlistBtn" type="button" aria-label="Add to watchlist" aria-pressed="false" class="circle-btn"></button>
+      <div class="menu-wrap">
+        <button id="menuBtn" type="button" aria-label="More options" aria-haspopup="menu" aria-expanded="false" class="circle-btn">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+        </button>
+        <div id="overflowMenu" role="menu"></div>
+      </div>
+    </div>
+
+    <div class="synopsis">
+      <p id="synopsisText" class="line-clamp-3"><span id="synopsisBody"></span><button id="moreBtn" type="button">MORE</button></p>
+    </div>
+
+    <div id="pillsRow"></div>
+
+    <section class="info">
+      <dl id="infoRows"></dl>
+    </section>
+
+    <section class="section">
+      <h2 class="sec-title">Season 1</h2>
+      <div id="episodeRail" class="rail"></div>
+    </section>
+
+    <section class="section">
+      <h2 class="sec-head sec-title">Related
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>
+      </h2>
+      <div id="relatedRail" class="rail"></div>
+    </section>
+
+    <section class="section">
+      <h2 class="sec-head sec-title">Cast &amp; Crew
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>
+      </h2>
+      <div id="castRail" class="rail"></div>
+      <p class="proto-note">Prototype only — mock cast data.</p>
+    </section>
+  </main>
+</div>
+
+<!-- ===================== FIXED CHROME (prototype) ===================== -->
+<div id="circlesWrap">
+  <div class="circles-inner">
+    <button id="backBtn" type="button" aria-label="Go back" class="glass-btn pos-left pe-auto" style="top:max(14px, env(safe-area-inset-top));">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7"/></svg>
+    </button>
+    <button id="shareBtn" type="button" aria-label="Share" class="glass-btn pos-right pe-auto" style="top:max(14px, env(safe-area-inset-top));">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7.5 7.5 4.5-4.5 4.5 4.5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>
+    </button>
+  </div>
+</div>
+
+<header id="stickyBar">
+  <div class="bar-inner">
+    <button id="stickyBackBtn" type="button" aria-label="Go back" class="bar-btn">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7"/></svg>
+    </button>
+    <div id="stickyLogo"></div>
+    <button id="stickyPlusBtn" type="button" aria-label="Add to watchlist" aria-pressed="false" class="bar-btn"></button>
+  </div>
+</header>
+
+<select id="variantSelect" aria-label="Prototype variant">
+  <option value="toradora">Toradora</option>
+  <option value="erased">Erased</option>
+  <option value="nologo">No-logo</option>
+</select>
+
+<div id="toast"></div>
+
+<script>
+/* =========================================================================
+   PROTOTYPE DATA — flip ACTIVE_VARIANT (or the top-right select) to switch.
+   In the real app these fields map to AniList/AniZip data:
+     heroBackgroundPoster -> portrait backdrop image (CSS gradient here)
+     titleArtwork         -> transparent logo PNG ('circles:...' / 'wordmark:...' art here, null = text fallback)
+   ========================================================================= */
+const ACTIVE_VARIANT = 'toradora' // 'toradora' | 'erased' | 'nologo'
+
+const animeData = {
+  toradora: {
+    heroBackgroundPoster:
+      'radial-gradient(circle at 16% 20%, rgba(147,197,253,.45), transparent 24%),' +
+      'radial-gradient(circle at 84% 26%, rgba(253,224,171,.55), transparent 28%),' +
+      'radial-gradient(circle at 70% 8%, rgba(249,168,212,.35), transparent 30%),' +
+      'repeating-linear-gradient(115deg, #fbe4ee 0 54px, #fdeeda 54px 108px, #e3f2fb 108px 162px, #fde8e8 162px 216px, #fdf6da 216px 270px), #ffffff',
+    titleArtwork: 'circles:Toradora!',
+    titleText: 'Toradora!',
+    format: 'TV Show',
+    genres: ['Drama', 'Romance', 'Slice of Life'],
+    ctaLabel: 'Continue',
+    synopsis: "It's Ryuji's first day as a junior in high school and it seems as if things are off to a bad start when he bumps into the school's most feared delinquent, Yusaku Kitamura. Ryuji longs for the quiet life that never comes, because his glare and wild hair make every day an uphill battle — until the day he meets Taiga Aisaka, a girl whose temper is as fierce as her stature is small, and whose closest friend happens to be the one girl Ryuji has admired from afar for years.",
+    metaPills: ['2014', '25m', '14+', 'TV-14', 'HD', 'SDH'],
+    infoRows: [
+      { label: 'Studio', value: 'J.C.Staff' },
+      { label: 'Released', value: 'October 2, 2008' },
+      { label: 'Rated', value: 'TV-14' },
+      { label: 'Region of Origin', value: 'Japan' }
+    ],
+    episodes: [
+      { number: 1, date: 'Oct 2, 2008',  title: 'Tiger and Dragon', description: 'Toradora! is a romantic comedy involving Taiga and Ryuji. They seem to have little in common at first, but their first meeting sets everything in motion.', duration: '23m', thumbnail: 'linear-gradient(135deg,#f9a8d4,#fb923c)' },
+      { number: 2, date: 'Oct 9, 2008',  title: 'Taiga and Ryuji', description: 'As Ryuji spends more time with Taiga, he discovers a kindness beneath her fiery temper and her fearsome reputation at school.', duration: '22m', thumbnail: 'linear-gradient(135deg,#93c5fd,#6366f1)' },
+      { number: 3, date: 'Oct 16, 2008', title: 'Your Story', description: "Taiga asks Ryuji for help confessing to Kitamura, and Ryuji secretly hopes the plan will bring him closer to Minori.", duration: '24m', thumbnail: 'linear-gradient(135deg,#5eead4,#0ea5e9)' },
+      { number: 4, date: 'Oct 23, 2008', title: 'His Story', description: 'A misunderstanding at school leaves Ryuji and Taiga bound together by a fragile alliance neither of them expected.', duration: '24m', thumbnail: 'linear-gradient(135deg,#c4b5fd,#8b5cf6)' },
+      { number: 5, date: 'Oct 30, 2008', title: 'Am I Shaking?', description: "Taiga's birthday approaches, and Ryuji struggles to find the perfect gift for the girl who never asks for anything.", duration: '24m', thumbnail: 'linear-gradient(135deg,#fda4af,#f43f5e)' },
+      { number: 6, date: 'Nov 6, 2008',  title: 'A Moment in Time', description: 'A quiet moment on the riverbank makes Ryuji question what he really wants — and who he wants it with.', duration: '23m', thumbnail: 'linear-gradient(135deg,#fcd34d,#f59e0b)' }
+    ],
+    related: [
+      { title: 'My Teen Romantic Comedy SNAFU', relationType: 'Side Story', poster: 'linear-gradient(160deg,#334155,#0f172a)' },
+      { title: 'Horimiya', relationType: 'Spin-off', poster: 'linear-gradient(160deg,#fda4af,#fb7185)' },
+      { title: 'The Dreaming Boy is a Realist', relationType: 'Alternative', poster: 'linear-gradient(160deg,#a78bfa,#6d28d9)' },
+      { title: 'Golden Time', relationType: 'Same Creator', poster: 'linear-gradient(160deg,#2dd4bf,#0f766e)' },
+      { title: 'Toradora! SOS!', relationType: 'Sequel', poster: 'linear-gradient(160deg,#fbbf24,#d97706)' }
+    ],
+    cast: [
+      { name: 'Junji Majima', role: 'Ryuji Takasu', avatar: null },
+      { name: 'Rie Kugimiya', role: 'Taiga Aisaka', avatar: null },
+      { name: 'Yui Horie', role: 'Minori Kushieda', avatar: 'radial-gradient(circle at 35% 30%, #e7c9a9, #935f43 70%)' },
+      { name: 'Ai Nonaka', role: 'Yukari Kashii', avatar: 'radial-gradient(circle at 35% 30%, #eac39e, #8a5a3b 70%)' },
+      { name: 'Miyuki Sawashiro', role: 'Ami Kawashima', avatar: null }
+    ]
+  },
+
+  erased: {
+    heroBackgroundPoster:
+      'radial-gradient(circle at 18% 24%, rgba(255,255,255,.9) 1.5px, transparent 2.5px),' +
+      'radial-gradient(circle at 62% 18%, rgba(255,255,255,.75) 1.5px, transparent 2.5px),' +
+      'radial-gradient(circle at 82% 40%, rgba(255,255,255,.85) 2px, transparent 3px),' +
+      'radial-gradient(circle at 30% 48%, rgba(255,255,255,.6) 1.5px, transparent 2.5px),' +
+      'radial-gradient(circle at 72% 62%, rgba(255,255,255,.7) 1.5px, transparent 2.5px),' +
+      'radial-gradient(circle at 45% 12%, rgba(255,255,255,.55) 1.5px, transparent 2.5px),' +
+      'radial-gradient(circle at 8% 66%, rgba(255,255,255,.65) 2px, transparent 3px),' +
+      'linear-gradient(180deg, #1d2f38 0%, #101d24 45%, #05080a 100%)',
+    titleArtwork: 'wordmark:ERASED',
+    titleText: 'Erased',
+    format: 'TV Show',
+    genres: ['Mystery', 'Drama', 'Thriller'],
+    ctaLabel: 'Watch Now',
+    synopsis: 'Satoru Fujinuma is a 29-year-old manga artist struggling to make ends meet when his mysterious ability — an involuntary time leap that rewinds him minutes before a disaster — throws him back eighteen years, to the winter of a kidnapping he failed to prevent as a boy. Given a second chance, Satoru sets out to unravel the truth and save the friends he lost.',
+    metaPills: ['2016', '24m', '16+', 'TV-14', 'HD'],
+    infoRows: [
+      { label: 'Studio', value: 'A-1 Pictures' },
+      { label: 'Released', value: 'January 7, 2016' },
+      { label: 'Rated', value: 'TV-14' },
+      { label: 'Region of Origin', value: 'Japan' }
+    ],
+    episodes: [
+      { number: 1, date: 'Jan 7, 2016',  title: 'Rebirth', description: 'Satoru Fujinuma is a struggling manga artist with a strange ability: whenever disaster strikes, he is forced back in time by minutes to prevent it.', duration: '23m', thumbnail: 'linear-gradient(135deg,#7dd3fc,#1e3a5f)' },
+      { number: 2, date: 'Jan 14, 2016', title: 'The Film of Memory', description: 'After a tragedy he did not cause, Satoru wakes up eighteen years in the past — with a chance to stop a kidnapping.', duration: '23m', thumbnail: 'linear-gradient(135deg,#94a3b8,#334155)' },
+      { number: 3, date: 'Jan 21, 2016', title: 'Runaway', description: 'Satoru bonds with his younger self and his childhood friends while searching for clues about the culprit hiding in plain sight.', duration: '23m', thumbnail: 'linear-gradient(135deg,#99f6e4,#115e59)' },
+      { number: 4, date: 'Jan 28, 2016', title: 'Achievement', description: 'A small change in the past ripples forward, and Satoru realizes saving one life may not be enough.', duration: '23m', thumbnail: 'linear-gradient(135deg,#a5b4fc,#3730a3)' },
+      { number: 5, date: 'Feb 4, 2016',  title: 'Emotional Snow', description: 'Winter closes in as Satoru races to protect the friend whose fate started all of this.', duration: '23m', thumbnail: 'linear-gradient(135deg,#e0f2fe,#0369a1)' }
+    ],
+    related: [
+      { title: 'Steins;Gate', relationType: 'Alternative', poster: 'linear-gradient(160deg,#38bdf8,#075985)' },
+      { title: 'Charlotte', relationType: 'Spin-off', poster: 'linear-gradient(160deg,#f472b6,#9d174d)' },
+      { title: 'Steins;Gate 0', relationType: 'Sequel', poster: 'linear-gradient(160deg,#818cf8,#312e81)' },
+      { title: 'Link Click', relationType: 'Recommended', poster: 'linear-gradient(160deg,#34d399,#065f46)' }
+    ],
+    cast: [
+      { name: 'Shinnosuke Abe', role: 'Satoru Fujinuma', avatar: null },
+      { name: 'Tao Okamoto', role: 'Sachiko Fujinuma', avatar: 'radial-gradient(circle at 35% 30%, #e8c4a5, #7c4f35 70%)' },
+      { name: 'Aoi Yūki', role: 'Young Satoru', avatar: null },
+      { name: 'Chinatsu Akasaki', role: 'Kayo Hinazuki', avatar: 'radial-gradient(circle at 35% 30%, #f0d0ae, #96603c 70%)' }
+    ]
+  },
+
+  nologo: {
+    heroBackgroundPoster:
+      'radial-gradient(circle at 78% 18%, rgba(103,232,249,.35), transparent 30%),' +
+      'radial-gradient(circle at 16% 60%, rgba(240,171,252,.28), transparent 34%),' +
+      'linear-gradient(160deg, #2b1a4a 0%, #171038 55%, #0a0a18 100%)',
+    titleArtwork: null,
+    titleText: "Frieren: Beyond Journey's End",
+    format: 'TV Show',
+    genres: ['Adventure', 'Drama', 'Fantasy'],
+    ctaLabel: 'Watch Now',
+    synopsis: 'The Demon King has been defeated, and the mage Frieren — who outlives nearly every human she has ever known — sets out on a new journey to understand human lives, carrying the quiet regrets of a party of heroes she traveled with for ten brief years.',
+    metaPills: ['2023', '24m', '13+', 'TV-14', 'HD'],
+    infoRows: [
+      { label: 'Studio', value: 'Madhouse' },
+      { label: 'Released', value: 'September 29, 2023' },
+      { label: 'Rated', value: 'TV-14' },
+      { label: 'Region of Origin', value: 'Japan' }
+    ],
+    episodes: [
+      { number: 1, date: 'Sep 29, 2023', title: "The Journey's End", description: "The hero's party has defeated the Demon King, and an elven mage begins a journey to understand the humans she fought beside.", duration: '24m', thumbnail: 'linear-gradient(135deg,#fde68a,#65a30d)' },
+      { number: 2, date: 'Sep 29, 2023', title: "It Didn't Have to Be This Way", description: "Fifty years after the hero's death, Frieren returns to visit the places they once traveled together.", duration: '24m', thumbnail: 'linear-gradient(135deg,#7dd3fc,#22c55e)' },
+      { number: 3, date: 'Oct 6, 2023', title: 'Killer Magic', description: "A powerful demon, a village of survivors, and a lesson in the true meaning of a mage's strength.", duration: '24m', thumbnail: 'linear-gradient(135deg,#6ee7b7,#047857)' },
+      { number: 4, date: 'Oct 13, 2023', title: 'The Land Where Souls Rest', description: 'Frieren begins the long walk to Aureole, the resting place of souls, with a new apprentice at her side.', duration: '24m', thumbnail: 'linear-gradient(135deg,#c4b5fd,#6d28d9)' },
+      { number: 5, date: 'Oct 20, 2023', title: 'Phantoms of the Dead', description: 'Old magic, older regrets: a journey north becomes a reckoning with everything left unsaid.', duration: '24m', thumbnail: 'linear-gradient(135deg,#fda4af,#be185d)' }
+    ],
+    related: [
+      { title: 'Mushoku Tensei', relationType: 'Alternative', poster: 'linear-gradient(160deg,#f59e0b,#92400e)' },
+      { title: 'Made in Abyss', relationType: 'Sequel', poster: 'linear-gradient(160deg,#22d3ee,#155e75)' },
+      { title: "The Apothecary Diaries", relationType: 'Recommended', poster: 'linear-gradient(160deg,#f9a8d4,#831843)' },
+      { title: 'Violet Evergarden', relationType: 'Spin-off', poster: 'linear-gradient(160deg,#93c5fd,#1e40af)' }
+    ],
+    cast: [
+      { name: 'Atsumi Tanezaki', role: 'Frieren', avatar: null },
+      { name: 'Kana Ichinose', role: 'Fern', avatar: 'radial-gradient(circle at 35% 30%, #eed2b0, #8a5a38 70%)' },
+      { name: 'Chiaki Kobayashi', role: 'Stark', avatar: null },
+      { name: 'Jiro Saito', role: 'Eisen', avatar: 'radial-gradient(circle at 35% 30%, #dfc09a, #6f4630 70%)' }
+    ]
+  }
+}
+
+/* ============================== ICONS (inline svg) ============================== */
+const svg = (body, size = 20, fill = 'none', sw = 2) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
+const I = {
+  plus:    svg('<path d="M12 5v14M5 12h14"/>', 24, 'none', 2.2),
+  check:   svg('<path d="m4.5 12.5 5 5 10-11"/>', 22, 'none', 2.4),
+  check12: svg('<path d="m4.5 12.5 5 5 10-11"/>', 12, 'none', 2.6),
+  heart:   svg('<path d="M12 20.7C6.4 17 3 13.6 3 9.9 3 7.2 5 5 7.6 5c1.8 0 3.4 1 4.4 2.4C13 6 14.6 5 16.4 5 19 5 21 7.2 21 9.9c0 3.7-3.4 7.1-9 10.8Z"/>', 19),
+  download:svg('<path d="M12 4v11"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M4 20h16"/>', 19),
+  share:   svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>', 19),
+  watched: svg('<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5.5"/>', 19),
+  ext:     svg('<path d="M7 17 17 7"/><path d="M8 7h9v9"/>', 17),
+  play:    '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4.5v15l13-7.5z"/></svg>',
+  diag:    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8.5 7H17v8.5"/></svg>',
+  dots:    svg('<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>', 18)
+}
+
+/* ============================== STATE ============================== */
+let activeVariant = ACTIVE_VARIANT
+let watchlisted = false
+let synopsisOpen = false
+const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const $ = s => document.querySelector(s)
+const heroEl = $('#hero'), heroArtWrap = $('#heroArtWrap'), heroArt = $('#heroArt')
+const heroLogo = $('#heroLogo'), heroTitleBlock = $('#heroTitleBlock'), metaLineEl = $('#metaLine')
+const stickyBar = $('#stickyBar'), stickyLogo = $('#stickyLogo'), circlesWrap = $('#circlesWrap')
+
+/* ============================== LOGO ART ============================== */
+function circlesHTML(text, small) {
+  const size = small ? 27 : 56
+  const font = small ? 12 : 27
+  const letters = text.split('').map(ch =>
+    `<span class="logo-circle" style="width:${size}px;height:${size}px;font-size:${font}px">${ch}</span>`
+  ).join('')
+  return `<div class="logo-circles">${letters}</div>`
+}
+
+function logoHTML(d, small) {
+  if (!d.titleArtwork) {
+    return small
+      ? `<span class="logo-text-small">${d.titleText}</span>`
+      : `<h1 class="logo-text-big">${d.titleText}</h1>`
+  }
+  if (d.titleArtwork.startsWith('circles:')) return circlesHTML(d.titleArtwork.slice(8), small)
+  if (d.titleArtwork.startsWith('wordmark:')) {
+    const t = d.titleArtwork.slice(9)
+    return small
+      ? `<span class="logo-wordmark small">${t}</span>`
+      : `<div class="logo-wordmark big">${t}</div>`
+  }
+  return ''
+}
+
+/* ============================== RENDER ============================== */
+function initials(name) {
+  return name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()
+}
+
+function render() {
+  const d = animeData[activeVariant]
+  closeAllMenus()
+
+  heroArt.style.background = d.heroBackgroundPoster
+  heroLogo.innerHTML = logoHTML(d, false)
+  stickyLogo.innerHTML = logoHTML(d, true)
+  metaLineEl.textContent = `${d.format} · Anime · ${d.genres[0]}`
+  $('#ctaLabel').textContent = d.ctaLabel
+  $('#synopsisBody').textContent = d.synopsis
+
+  $('#pillsRow').innerHTML = d.metaPills
+    .map(p => `<span class="pill">${p}</span>`)
+    .join('')
+
+  $('#infoRows').innerHTML = d.infoRows
+    .filter(r => r.value)
+    .map(r => `<div class="info-row"><dt>${r.label}</dt><dd>${r.value}</dd></div>`)
+    .join('')
+
+  $('#episodeRail').innerHTML = d.episodes.map(ep => `
+    <article class="ep-card" data-ep="${ep.number}">
+      <div class="ep-still" style="background:${ep.thumbnail}"></div>
+      <div class="ep-scrim"></div>
+      <p class="ep-top">Episode ${ep.number}<span>${ep.date}</span></p>
+      <span class="ep-watched">${I.check12}</span>
+      <div class="ep-body">
+        <h3 class="ep-title">${ep.title}</h3>
+        <p class="ep-desc">${ep.description}</p>
+        <div class="ep-foot">
+          <span class="ep-runtime">${I.diag}${ep.duration}</span>
+          <button type="button" aria-label="Episode options" class="ep-menu-btn">${I.dots}</button>
+        </div>
+      </div>
+      <div class="ep-menu" role="menu">
+        <button type="button" class="ep-menu-item" data-action="go">${I.play} Go to Episode</button>
+        <button type="button" class="ep-menu-item" data-action="watched">${I.watched} Mark as Watched</button>
+        <button type="button" class="ep-menu-item" data-action="share">${I.share} Share</button>
+      </div>
+    </article>`).join('')
+
+  $('#relatedRail').innerHTML = d.related.map(r => `
+    <button type="button" class="rel-card" data-related="${r.title}">
+      <span class="rel-poster" style="background:${r.poster}"><span>${r.title.charAt(0)}</span></span>
+      <span class="rel-title">${r.title}</span>
+      <span class="rel-type">${r.relationType}</span>
+    </button>`).join('')
+
+  $('#castRail').innerHTML = d.cast.map(c => `
+    <div class="cast-item">
+      ${c.avatar
+        ? `<span class="cast-photo" style="background:${c.avatar}"></span>`
+        : `<span class="cast-initials">${initials(c.name)}</span>`}
+      <p class="cast-name">${c.name}</p>
+      <p class="cast-role">${c.role}</p>
+    </div>`).join('')
+
+  $('#overflowMenu').innerHTML = `
+    <button type="button" role="menuitem" class="menu-item" data-action="favorite"><span id="favIcon">${I.heart}</span> Favorite</button>
+    <button type="button" role="menuitem" class="menu-item" data-action="download">${I.download} Download</button>
+    <button type="button" role="menuitem" class="menu-item" data-action="share">${I.share} Share</button>
+    <button type="button" role="menuitem" class="menu-item" data-action="watched">${I.watched} Mark as Watched</button>
+    <div class="menu-divider"></div>
+    <button type="button" role="menuitem" class="menu-item" data-action="anilist">AniList <span class="ext">${I.ext}</span></button>
+    <button type="button" role="menuitem" class="menu-item" data-action="mal">MyAnimeList <span class="ext">${I.ext}</span></button>`
+
+  synopsisOpen = false
+  $('#synopsisText').classList.add('line-clamp-3')
+  $('#moreBtn').textContent = 'MORE'
+  setWatchlist(false)
+  onScroll(true)
+}
+
+/* ============================== MENUS / TOAST ============================== */
+function closeAllMenus(except) {
+  document.querySelectorAll('.ep-menu').forEach(m => { if (m !== except) m.classList.remove('open') })
+  const om = $('#overflowMenu')
+  if (om !== except) { om.classList.remove('open'); $('#menuBtn').setAttribute('aria-expanded', 'false') }
+}
+
+let toastTimer
+function toast(msg) {
+  const t = $('#toast')
+  t.textContent = msg
+  t.style.opacity = '1'
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { t.style.opacity = '0' }, 1600)
+}
+
+function sharePrototype() {
+  if (navigator.share) {
+    navigator.share({ title: document.title, url: location.href }).catch(() => {})
+  } else if (navigator.clipboard) {
+    navigator.clipboard.writeText(location.href).then(() => toast('Link copied (prototype)'), () => toast('Share (prototype)'))
+  } else {
+    toast('Share (prototype)')
+  }
+}
+
+/* ============================== WATCHLIST ============================== */
+function setWatchlist(on) {
+  watchlisted = on
+  const html = on ? I.check : I.plus
+  $('#watchlistBtn').innerHTML = html
+  $('#watchlistBtn').setAttribute('aria-pressed', String(on))
+  $('#stickyPlusBtn').innerHTML = on ? I.check : I.plus
+  $('#stickyPlusBtn').setAttribute('aria-pressed', String(on))
+}
+
+/* ============================== EVENTS ============================== */
+$('#variantSelect').addEventListener('change', e => {
+  activeVariant = e.target.value
+  render()
+  window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'instant' })
+})
+
+$('#backBtn').addEventListener('click', () => history.back())
+$('#stickyBackBtn').addEventListener('click', () => history.back())
+$('#shareBtn').addEventListener('click', sharePrototype)
+$('#ctaBtn').addEventListener('click', () => toast('Prototype — playback is not wired'))
+$('#watchlistBtn').addEventListener('click', () => { setWatchlist(!watchlisted); toast(watchlisted ? 'Added to watchlist (prototype)' : 'Removed from watchlist (prototype)') })
+$('#stickyPlusBtn').addEventListener('click', () => { setWatchlist(!watchlisted); toast(watchlisted ? 'Added to watchlist (prototype)' : 'Removed from watchlist (prototype)') })
+
+$('#moreBtn').addEventListener('click', e => {
+  e.stopPropagation()
+  synopsisOpen = !synopsisOpen
+  $('#synopsisText').classList.toggle('line-clamp-3', !synopsisOpen)
+  $('#moreBtn').textContent = synopsisOpen ? 'LESS' : 'MORE'
+})
+
+const menuBtn = $('#menuBtn'), overflowMenu = $('#overflowMenu')
+menuBtn.addEventListener('click', e => {
+  e.stopPropagation()
+  const open = overflowMenu.classList.toggle('open')
+  menuBtn.setAttribute('aria-expanded', String(open))
+  if (open) closeAllMenus(overflowMenu)
+})
+
+overflowMenu.addEventListener('click', e => {
+  const item = e.target.closest('[data-action]')
+  if (!item) return
+  const a = item.dataset.action
+  closeAllMenus()
+  if (a === 'favorite') {
+    const icon = $('#favIcon')
+    if (icon) icon.innerHTML = I.heart.replace('fill="none"', 'fill="currentColor"')
+    toast('Favorited (prototype)')
+  } else if (a === 'watched') {
+    $('#ctaLabel').textContent = 'Rewatch'
+    toast('Marked as watched (prototype)')
+  } else if (a === 'share') {
+    sharePrototype()
+  } else if (a === 'download') {
+    toast('Download started (prototype)')
+  } else if (a === 'anilist' || a === 'mal') {
+    toast('External link (prototype)')
+  }
+})
+
+$('#episodeRail').addEventListener('click', e => {
+  const btn = e.target.closest('.ep-menu-btn')
+  if (btn) {
+    e.stopPropagation()
+    const menu = btn.closest('.ep-card').querySelector('.ep-menu')
+    const willOpen = !menu.classList.contains('open')
+    closeAllMenus()
+    if (willOpen) menu.classList.add('open')
+    return
+  }
+  const item = e.target.closest('.ep-menu-item')
+  if (item) {
+    const card = item.closest('.ep-card')
+    const action = item.dataset.action
+    closeAllMenus()
+    if (action === 'watched') {
+      const badge = card.querySelector('.ep-watched')
+      badge.classList.toggle('on')
+      toast(badge.classList.contains('on') ? 'Marked watched (prototype)' : 'Removed from watched (prototype)')
+    } else if (action === 'go') {
+      toast(`Episode ${card.dataset.ep} (prototype)`)
+    } else if (action === 'share') {
+      sharePrototype()
+    }
+    return
+  }
+  const card = e.target.closest('.ep-card')
+  if (card) toast(`Episode ${card.dataset.ep} (prototype)`)
+})
+
+$('#relatedRail').addEventListener('click', e => {
+  const b = e.target.closest('[data-related]')
+  if (b) toast(`${b.dataset.related} (prototype)`)
+})
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#overflowMenu') && !e.target.closest('#menuBtn')) closeAllMenus()
+})
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeAllMenus()
+})
+
+/* ============================== SCROLL: STICKY BAR CROSS-FADE ============================== */
+const clamp01 = v => Math.min(1, Math.max(0, v))
+let ticking = false
+function onScroll() {
+  const y = window.scrollY
+  const heroH = heroEl.offsetHeight || 600
+  const p = clamp01((y - heroH * 0.32) / (heroH * 0.28))
+
+  if (REDUCED) {
+    const active = p > 0.5
+    stickyBar.style.opacity = active ? '1' : '0'
+    stickyBar.style.transform = 'none'
+    stickyBar.style.pointerEvents = active ? 'auto' : 'none'
+    circlesWrap.style.opacity = active ? '0' : '1'
+    circlesWrap.style.pointerEvents = active ? 'none' : ''
+    heroTitleBlock.style.opacity = active ? '0' : '1'
+    return
+  }
+
+  heroTitleBlock.style.opacity = String(1 - p)
+  heroTitleBlock.style.transform = `scale(${1 - 0.08 * p}) translateY(${p * 8}px)`
+  stickyBar.style.opacity = String(p)
+  stickyBar.style.transform = `translateY(${(1 - p) * -100}%)`
+  stickyBar.style.pointerEvents = p > 0.5 ? 'auto' : 'none'
+  circlesWrap.style.opacity = String(1 - p)
+  circlesWrap.style.pointerEvents = p > 0.5 ? 'none' : ''
+  heroArtWrap.style.transform = `translateY(${y * 0.12}px) scale(1.12)`
+}
+window.addEventListener('scroll', () => {
+  if (!ticking) {
+    ticking = true
+    requestAnimationFrame(() => { onScroll(); ticking = false })
+  }
+}, { passive: true })
+
+/* ============================== INIT ============================== */
+$('#variantSelect').value = ACTIVE_VARIANT
+render()
+onScroll()
+</script>
+</body>
+</html>
