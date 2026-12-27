@@ -53,6 +53,7 @@
   // Reset per-media transient UI state when navigating between anime entries
   let lastMediaId = 0
   let tmdbImages: ImagesResponse | null = null
+  let showTmdbDebug = false
   let logoFailed = false
   let posterFailed = false
   let coverDialogOpen = false
@@ -127,15 +128,20 @@
 
   $: resetForMedia(mediaId)
 
-  // Logo selection from real ani.zip / TMDB metadata (hides cleanly / falls back to title text)
-  $: logoUrl = (() => {
+  // Logo selection: loader-enriched TMDB logo (full URL from eps.logoUrl) first,
+  // then page-local AniZip images fallback (file_path may be a bare TMDB path)
+  $: loaderLogoUrl = !logoFailed ? (eps?.logoUrl ?? '') : ''
+  $: pageLogoUrl = (() => {
     if (logoFailed || !tmdbImages?.logos?.length) return ''
     const sorted = [...tmdbImages.logos].sort((a, b) => (b.vote_average ?? 0) - (a.vote_average ?? 0))
-    return sorted.find(l => l.iso_639_1 === 'en')?.file_path ??
+    const filePath = sorted.find(l => l.iso_639_1 === 'en')?.file_path ??
       sorted.find(l => l.iso_639_1 == null)?.file_path ??
       sorted[0]?.file_path ??
       ''
+    if (!filePath) return ''
+    return /^https?:\/\//i.test(filePath) ? filePath : `https://image.tmdb.org/t/p/w500${filePath.startsWith('/') ? filePath : `/${filePath}`}`
   })()
+  $: logoUrl = loaderLogoUrl || pageLogoUrl
 
   $: posterUrl = !posterFailed ? (cover(media) ?? '') : ''
   $: displayTitle = getTitle(media)
@@ -708,6 +714,9 @@
   }
 
   onMount(() => {
+    try {
+      showTmdbDebug = localStorage.getItem('tmdb:debug') === '1'
+    } catch {}
     syncMoreVisibility()
     updateTopbar()
     window.addEventListener('resize', handleResize)
@@ -778,6 +787,11 @@
               <h1 class='ad-hero-title-text'>{displayTitle}</h1>
             {/if}
           </div>
+          {#if showTmdbDebug}
+            <div class='ad-tmdb-debug'>
+              tmdb | key: {eps?.tmdbDebug?.hasApiKey ? 'yes' : 'no'} | anilist: {mediaId} | tmdbId: {eps?.tmdbDebug?.tmdbId ?? 'NONE'} ({eps?.tmdbDebug?.source ?? 'NONE'}) | seasons: {(eps?.tmdbDebug?.seasonsFetched ?? []).join(',') || '-'} | matched: {eps?.tmdbDebug?.episodesMatched ?? 0}/{eps?.tmdbDebug?.episodesTotal ?? 0} | logos: {eps?.tmdbDebug?.logoCount ?? 0}{#if eps?.tmdbDebug?.error} | error: {eps.tmdbDebug.error}{/if}
+            </div>
+          {/if}
         </div>
       </section>
 
@@ -1876,6 +1890,22 @@
     overflow: hidden;
     text-overflow: ellipsis;
     text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+  }
+
+  .ad-tmdb-debug {
+    margin-top: 10px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.72);
+    color: #fbbf24;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 16px;
+    text-align: center;
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+    pointer-events: none;
   }
 
   /* Below-the-hero content */
