@@ -61,11 +61,12 @@
 <Pagination count={episodeCount} {perPage} bind:currentPage let:pages let:hasNext let:hasPrev let:range let:setPage siblingCount={1}>
   <div class={cn('overflow-y-auto pt-3 -ml-14 pl-14 -mr-3 pr-3 -mb-3 pb-3', classList)} use:dragScroll>
     <div class='grid grid-cols-1 sm:grid-cols-[repeat(auto-fit,minmax(500px,1fr))] place-items-center gap-x-4 gap-y-7 justify-center align-middle'>
-      {#each getPage(currentPage, episodeList) as { episode, image, title, summary, airingAt, airdate, filler, length, rating, runtime } (episode)}
+      {#each getPage(currentPage, episodeList) as { episode, image, stillUrl, tmdbTitle, title, summary, airingAt, airdate, filler, length, rating, runtime } (episode)}
         {@const watched = _progress >= episode && !completed}
         {@const target = _progress + 1 === episode}
         {@const spoiler = !watched && !completed && !rewatching && $settings.hideSpoilers}
         {@const underPoweredSpoiler = spoiler && SUPPORTS.isUnderPowered}
+        {@const displayImage = stillUrl ?? image}
         <div class={!target ? 'px-3 w-full' : 'contents'}>
           <div use:click={() => play(episode)}
             class={cn(
@@ -73,11 +74,11 @@
               target && 'ring-custom ring-1',
               filler && '!ring-yellow-400 ring-1'
             )}>
-            {#if image}
+            {#if displayImage}
               <div class='max-w-52 w-1/2 shrink-0 relative overflow-clip'>
                 <div class={cn('size-full', watched && 'opacity-20')}>
                   {#if !underPoweredSpoiler}
-                    <Load src={image} class={cn('object-cover size-full', spoiler && 'blur-[6px]')} />
+                    <Load src={displayImage} class={cn('object-cover size-full', spoiler && 'blur-[6px]')} />
                   {/if}
                 </div>
                 {#if underPoweredSpoiler}
@@ -98,10 +99,14 @@
                   <Play class='size-6 scale-75 opacity-0 group-select:opacity-100 group-select:scale-100 duration-200 transition-[transform,opacity] ease-out' fill='currentColor' />
                 </div>
               </div>
+            {:else}
+              <div class='max-w-52 w-1/2 shrink-0 relative overflow-clip bg-muted flex items-center justify-center'>
+                <Logo class='size-10 text-muted-foreground/40' />
+              </div>
             {/if}
             <div class='flex-grow py-3 px-4 flex flex-col'>
               <div class='font-bold mb-2 line-clamp-1 shrink-0 text-[12.8px]'>
-                {episode}. {title?.en ?? 'Episode ' + episode}
+                {episode}. {tmdbTitle ?? title?.en ?? 'Episode ' + episode}
               </div>
               {#if watched || completed}
                 <div class='mb-2 h-0.5 overflow-hidden w-full bg-custom shrink-0' />

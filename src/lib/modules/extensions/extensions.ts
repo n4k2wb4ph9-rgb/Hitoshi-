@@ -1,7 +1,8 @@
 import { dedupeAiring, episodes, type Media, isSingleEpisode } from '../anilist'
+import { buildTmdbImageUrl } from '../tmdb'
 
 import type { TorrentResult, WebSeedFile, WebSeedResult } from './types'
-import type { EpisodesResponse, Titles, Episode } from '../anizip/types'
+import type { EpisodesResponse, Titles, Episode, TmdbEpisode } from '../anizip/types'
 import type { videoResolutions } from '../settings'
 import type { AnitomyResult } from 'anitomyscript'
 
@@ -32,10 +33,14 @@ export type StreamedTorrentResult = TorrentResult & { extension: Set<string>, pa
 export interface SingleEpisode {
   episode: number
   image?: string
+  stillUrl?: string
   summary?: string
   rating?: string
   runtime?: number
   title?: Titles
+  tmdbTitle?: string
+  tmdbOverview?: string
+  tmdbRuntime?: number
   length?: number
   airdate?: string
   airingAt?: Date
@@ -44,6 +49,8 @@ export interface SingleEpisode {
   tvdbId?: number
   tvdbShowId?: number
   absoluteEpisodeNumber?: number
+  seasonNumber?: number
+  tmdbEpisodeNumber?: number
 }
 
 export function episodeByAirDate (alDate: Date | undefined, episodeMap: Map<string, Episode & { airdatems?: number }>, episode: number): (Episode & { airdatems?: number }) | undefined {
@@ -87,6 +94,42 @@ export function makeEpisodeList (media: Media, episodesRes?: EpisodesResponse | 
     filtered.set(key, { ...value, airdatems: value.airdate ? +new Date(value.airdate) : undefined })
   }
 
+  const tmdbBySeasonEpisode = new Map<string, TmdbEpisode>()
+  for (const [season, seasonEpisodes] of Object.entries(episodesRes?.tmdbSeasons ?? {})) {
+    for (const tmdbEpisode of seasonEpisodes) {
+      if (typeof tmdbEpisode.episode_number === 'number') tmdbBySeasonEpisode.set(`${season}:${tmdbEpisode.episode_number}`, tmdbEpisode)
+    }
+  }
+
+  const findTmdbEpisode = (resolvedEpisode: (Episode & { airdatems?: number }) | undefined, episode: number) => {
+    if (!episodesRes?.tmdbSeasons) return undefined
+
+    const seasonNumber = resolvedEpisode?.tmdbSeasonNumber ?? resolvedEpisode?.seasonNumber
+    const rawEpisodeNumber = resolvedEpisode?.tmdbEpisodeNumber ?? resolvedEpisode?.episodeNumber ?? Number(resolvedEpisode?.episode)
+    const episodeNumber = Number.isFinite(rawEpisodeNumber) ? rawEpisodeNumber : undefined
+
+    if (seasonNumber != null && episodeNumber != null) {
+      const exact = tmdbBySeasonEpisode.get(`${seasonNumber}:${episodeNumber}`)
+      if (exact) return exact
+    }
+
+    if (episodeNumber != null) {
+      const seasonOne = tmdbBySeasonEpisode.get(`1:${episodeNumber}`)
+      if (seasonOne) return seasonOne
+    }
+
+    const byAbsoluteEpisode = tmdbBySeasonEpisode.get(`1:${episode}`)
+    if (byAbsoluteEpisode) return byAbsoluteEpisode
+
+    if (seasonNumber == null && episodeNumber != null) {
+      for (const [key, tmdbEpisode] of tmdbBySeasonEpisode) {
+        if (key.endsWith(`:${episodeNumber}`)) return tmdbEpisode
+      }
+    }
+
+    return undefined
+  }
+
   const hasSpecial = !!episodesRes?.specialCount
   const hasCountMatch = episodes(media) === (episodesRes?.episodeCount ?? 0)
   for (let episode = 1; episode <= count; episode++) {
@@ -106,21 +149,33 @@ export function makeEpisodeList (media: Media, episodesRes?: EpisodesResponse | 
       }
     }
 
-    const { image, summary, overview, rating, title, length, airdate, anidbEid, runtime, tvdbId, absoluteEpisodeNumber } = resolvedEpisode ?? {}
+    const { image, summary, overview, rating, title, length, airdate, anidbEid, runtime, tvdbId, absoluteEpisodeNumber, stillUrl: resolvedStillUrl, tmdbStillPath, tmdbTitle: resolvedTmdbTitle, tmdbOverview, tmdbRuntime: resolvedTmdbRuntime, seasonNumber, episodeNumber } = resolvedEpisode ?? {}
+    const tmdbEpisode = findTmdbEpisode(resolvedEpisode, episode)
+    const stillUrl = resolvedStillUrl ?? buildTmdbImageUrl(tmdbEpisode?.still_path ?? tmdbStillPath)
+    const tmdbTitle = tmdbEpisode?.name ?? resolvedTmdbTitle
+    const mergedOverview = tmdbEpisode?.overview ?? tmdbOverview
+    const mergedRuntime = tmdbEpisode?.runtime ?? resolvedTmdbRuntime ?? runtime
+    const mergedTitle: Titles | undefined = tmdbTitle ? Object.assign({}, title, { en: tmdbTitle }) : title
     episodeList.push({
       episode,
-      image,
-      summary: summary ?? overview,
+      image: stillUrl ?? image,
+      stillUrl,
+      summary: mergedOverview ?? summary ?? overview,
       rating,
-      title,
-      length,
+      title: mergedTitle,
+      tmdbTitle,
+      tmdbOverview: mergedOverview,
+      tmdbRuntime: mergedRuntime,
+      length: mergedRuntime ?? length,
       airdate,
       airingAt,
       filler: !!fillerEpisodes[media.id]?.includes(episode),
       anidbEid,
-      runtime,
+      runtime: mergedRuntime,
       tvdbId,
-      absoluteEpisodeNumber
+      absoluteEpisodeNumber,
+      seasonNumber: seasonNumber ?? tmdbEpisode?.season_number,
+      tmdbEpisodeNumber: tmdbEpisode?.episode_number ?? episodeNumber
     })
   }
   return episodeList
