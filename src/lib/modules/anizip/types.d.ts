@@ -20,6 +20,18 @@ export interface Mappings {
   themoviedb_id?: string
 }
 
+export interface TmdbDebugInfo {
+  hasApiKey: boolean
+  anilistId: number
+  tmdbId: number | null
+  source: 'mapping' | 'images-endpoint' | 'imdb-find' | 'title-search' | 'NONE'
+  seasonsFetched: number[]
+  episodesMatched: number
+  episodesTotal: number
+  logoCount: number
+  error?: string
+}
+
 export interface TmdbEpisode {
   id?: number
   name?: string
@@ -75,6 +87,7 @@ export interface EpisodesResponse {
   tmdbId?: number
   logoUrl?: string
   tmdbSeasons?: Record<string, TmdbEpisode[]>
+  tmdbDebug?: TmdbDebugInfo
 }
 
 export interface MappingsResponse {
