@@ -11,6 +11,8 @@
   import { breakpoints } from '#lib/utils'
 
   export let media: Media
+  export let open = false
+  export let showTrigger = true
 
   const STATUS_LABELS = {
     CURRENT: 'Watching',
@@ -33,6 +35,17 @@
   let progress = $progressStore ?? 0
   let repeat = $repeatStore ?? 0
 
+  let wasOpen = false
+  $: if (open && !wasOpen) {
+    status = { value: $listStore ?? 'CURRENT', label: STATUS_LABELS[$listStore ?? 'CURRENT'] }
+    score = { value: Number($scoreStore ?? 0), label: '' + ($scoreStore ?? 0) }
+    progress = $progressStore ?? 0
+    repeat = $repeatStore ?? 0
+    wasOpen = true
+  } else if (!open && wasOpen) {
+    wasOpen = false
+  }
+
   function deleteEntry () {
     authAggregator.delete(media)
   }
@@ -42,12 +55,14 @@
   }
 </script>
 
-<Dialog.Root portal='#root'>
-  <Dialog.Trigger let:builder asChild>
-    <Button size='icon' class='rounded-l-none bg-custom-400 select:!bg-custom-700 shrink-0 text-contrast animated-icon' builders={[builder]}>
-      <PencilLine class='size-4' />
-    </Button>
-  </Dialog.Trigger>
+<Dialog.Root portal='#root' bind:open>
+  {#if showTrigger}
+    <Dialog.Trigger let:builder asChild>
+      <Button size='icon' class='rounded-l-none bg-custom-400 select:!bg-custom-700 shrink-0 text-contrast animated-icon' builders={[builder]}>
+        <PencilLine class='size-4' />
+      </Button>
+    </Dialog.Trigger>
+  {/if}
   <Dialog.Content class='flex justify-center max-h-[80%] max-w-3xl p-0'>
     <div class='flex flex-col sm:flex-row w-full overflow-y-auto' use:dragScroll>
       <div class='relative w-full h-[150px] sm:w-[260px] sm:h-[400px] shrink-0'>
