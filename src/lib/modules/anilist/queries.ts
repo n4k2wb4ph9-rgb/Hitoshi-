@@ -631,6 +631,50 @@ export const AnimePage = gql(`
     Media(id: $id, type: ANIME) {
       ...FullMedia,
       ...AiredSchedule,
+      trailer {
+        id,
+        site,
+        thumbnail
+      },
+      characters(sort: [ROLE, RELEVANCE, ID], perPage: 25) {
+        edges {
+          id,
+          role,
+          node {
+            id,
+            name {
+              full
+            },
+            image {
+              large
+            }
+          },
+          voiceActors(language: JAPANESE, sort: [RELEVANCE, ID]) {
+            id,
+            name {
+              full
+            },
+            image {
+              large
+            }
+          }
+        }
+      },
+      staff(sort: [RELEVANCE, ID], perPage: 20) {
+        edges {
+          id,
+          role,
+          node {
+            id,
+            name {
+              full
+            },
+            image {
+              large
+            }
+          }
+        }
+      },
       recommendations(sort: [RATING_DESC, ID], perPage: 24) {
         nodes {
           id,
