@@ -27,11 +27,17 @@ export const load: LayoutLoad = async ({ params, fetch }) => {
   }
 
   try {
-    eps = await enrichEpisodesWithTmdb(eps, epsId, fetch)
+    const anime = await store
+    const media = get(anime).Media
+    const titles = media
+      ? [media.title?.english, media.title?.userPreferred, media.title?.romaji, media.title?.native, ...(media.synonyms ?? [])]
+          .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+      : undefined
+    eps = await enrichEpisodesWithTmdb(eps, epsId, fetch, titles)
     return {
       eps,
       info,
-      anime: await store
+      anime
     }
   } catch (err) {
     return error(500, err as Error)
