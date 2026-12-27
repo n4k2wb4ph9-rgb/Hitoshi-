@@ -20,6 +20,17 @@ export interface Mappings {
   themoviedb_id?: string
 }
 
+export interface TmdbEpisode {
+  id?: number
+  name?: string
+  overview?: string
+  still_path?: string | null
+  runtime?: number | null
+  episode_number?: number
+  season_number?: number
+  air_date?: string
+}
+
 export type Languages = 'x-jat' | 'ru' | 'ar' | 'nl' | 'lt' | 'tr' | 'uk' | 'fa' | 'ja' | 'zh' | 'en' | 'de' | 'fr' | 'it' | 'es' | 'ko' | 'pl' | 'pt' | 'pt-BR' | 'es-CA' | 'cs' | 'fi' | 'he' | 'hu' | 'ro' | 'bg' | 'zh-Hant' | 'zh-Hans' | 'es-419'
 
 export type Titles = Record<Languages, string>
@@ -43,6 +54,13 @@ export interface Episode {
   rating?: string
   summary?: string
   finaleType?: string
+  stillUrl?: string
+  tmdbStillPath?: string | null
+  tmdbTitle?: string
+  tmdbOverview?: string
+  tmdbRuntime?: number
+  tmdbSeasonNumber?: number
+  tmdbEpisodeNumber?: number
 }
 
 export type Episodes = Record<string | number, Episode>
@@ -54,6 +72,9 @@ export interface EpisodesResponse {
   specialCount?: number
   images?: Image[]
   mappings?: Mappings
+  tmdbId?: number
+  logoUrl?: string
+  tmdbSeasons?: Record<string, TmdbEpisode[]>
 }
 
 export interface MappingsResponse {

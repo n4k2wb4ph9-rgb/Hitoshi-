@@ -34,6 +34,9 @@
   $: info = data.info
   $: media = $info.data?.Media ?? $anime.Media!
   $: eps = data.eps
+  $: logoUrl = eps?.logoUrl
+  let logoFailed = false
+  $: if (logoUrl) logoFailed = false
 
   $: trailerId = media.trailer?.id
   $: trailerMinutes = minutes(trailerId)
@@ -108,7 +111,11 @@
         <div class='flex flex-col gap-4 items-center md:items-start justify-end w-full'>
           <div class='flex flex-col gap-1.5 text-center md:text-start w-full'>
             <h2 class='line-clamp-1 text-base md:text-lg font-light text-muted-foreground select-all'>{media.title?.romaji?.toLowerCase().trim() === title(media).toLowerCase().trim() ? nativeTitle : romajiTitle}</h2>
-            <h1 class='font-black text-3xl md:text-4xl line-clamp-2 text-foreground select-all'>{title(media)}</h1>
+            {#if logoUrl && !logoFailed}
+              <img src={logoUrl} alt={title(media)} class='max-h-16 md:max-h-20 w-auto max-w-[min(520px,90%)] object-contain' on:error={() => (logoFailed = true)} />
+            {:else}
+              <h1 class='font-black text-3xl md:text-4xl line-clamp-2 text-foreground select-all'>{title(media)}</h1>
+            {/if}
             <div class='flex-wrap w-full justify-start md:pt-1 gap-2 hidden md:flex'>
               <div class='rounded px-3.5 font-bold bg-custom text-contrast'>
                 {$ofStore ?? duration(media) ?? 'N/A'}
