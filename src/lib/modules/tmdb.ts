@@ -2,7 +2,7 @@ import Debug from 'debug'
 
 import { mappings } from './anizip'
 
-import type { EpisodesResponse, Mappings, TmdbEpisode } from './anizip/types'
+import type { EpisodesResponse, ImagesResponse, Mappings, TmdbEpisode } from './anizip/types'
 
 import { safefetch } from '#lib/utils'
 
@@ -34,13 +34,40 @@ export interface TmdbFindResponse {
   tv_results?: Array<{ id: number }>
 }
 
+export interface TmdbTvDetailsResponse {
+  id?: number
+  seasons?: Array<{ season_number?: number, episode_count?: number, name?: string }>
+}
+
+export interface TmdbSearchResponse {
+  results?: Array<{ id: number, name?: string, original_name?: string }>
+}
+
 const seasonCache = new Map<string, Promise<TmdbSeasonResponse | null>>()
 const logoCache = new Map<string, Promise<string | null>>()
 const findCache = new Map<string, Promise<number | null>>()
+const tvSeasonsCache = new Map<string, Promise<number[]>>()
+const aniZipImagesCache = new Map<number, Promise<ImagesResponse | null>>()
+
+function tmdbDebugEnabled () {
+  if (import.meta.env.DEV) return true
+  try {
+    return localStorage.getItem('tmdb:debug') === '1'
+  } catch {
+    return false
+  }
+}
+
+function tmdbLog (...args: unknown[]) {
+  if (tmdbDebugEnabled()) console.debug('[tmdb]', ...args)
+}
+
+function tmdbWarn (...args: unknown[]) {
+  console.warn('[tmdb]', ...args)
+}
 
 export function getTmdbApiKey () {
-  const env = import.meta.env as Record<string, string | undefined>
-  return env.VITE_TMDB_API_KEY?.trim() || undefined
+  return import.meta.env.VITE_TMDB_API_KEY?.trim() || undefined
 }
 
 export function buildTmdbImageUrl (filePath: string | null | undefined, size = 'w500') {
@@ -53,12 +80,33 @@ async function tmdbFetchJson<T> (path: string, _fetch: typeof fetch) {
   const apiKey = getTmdbApiKey()
   if (!apiKey) return null
   const separator = path.includes('?') ? '&' : '?'
-  return await safefetch<T>(_fetch, `https://api.themoviedb.org/3${path}${separator}api_key=${encodeURIComponent(apiKey)}`)
+  const url = `https://api.themoviedb.org/3${path}${separator}api_key=${encodeURIComponent(apiKey)}`
+  try {
+    const res = await _fetch(url)
+    if (!res.ok) {
+      tmdbLog('request failed', res.status, path)
+      return null
+    }
+    const data: T = await res.json()
+    return data
+  } catch (err) {
+    tmdbLog('request error', path, err)
+    return null
+  }
 }
 
 function parseTmdbId (value: string | number | undefined | null) {
   const id = Number(value)
   return Number.isFinite(id) && id > 0 ? Math.trunc(id) : null
+}
+
+function fetchAniZipTmdbImages (anilistId: number, _fetch: typeof fetch) {
+  const cached = aniZipImagesCache.get(anilistId)
+  if (cached) return cached
+
+  const request = safefetch<ImagesResponse>(_fetch, `https://hayase.ani.zip/v2/images/tmdb?anilist_id=${anilistId}`)
+  aniZipImagesCache.set(anilistId, request)
+  return request
 }
 
 export async function resolveTmdbIdFromMappings (mapping: Mappings | undefined | null, _fetch: typeof fetch = fetch) {
@@ -73,11 +121,70 @@ export async function resolveTmdbIdFromMappings (mapping: Mappings | undefined |
 
   const request = (async () => {
     const data = await tmdbFetchJson<TmdbFindResponse>(`/find/${encodeURIComponent(imdbId)}?external_source=imdb_id`, _fetch)
-    return parseTmdbId(data?.tv_results?.[0]?.id)
+    tmdbLog('imdb find', imdbId, 'tv:', data?.tv_results?.length ?? 0, 'movie:', data?.movie_results?.length ?? 0)
+    return parseTmdbId(data?.tv_results?.[0]?.id) ?? parseTmdbId(data?.movie_results?.[0]?.id)
   })()
   findCache.set(imdbId, request)
-  debug('resolved tmdb id from imdb', imdbId, await request)
   return await request
+}
+
+function normalizeTitle (value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ')
+}
+
+async function searchTmdbTvByTitles (titles: string[] | undefined, _fetch: typeof fetch) {
+  if (!titles?.length || !getTmdbApiKey()) return null
+
+  const wanted = new Set(titles.map(normalizeTitle).filter(Boolean))
+  if (!wanted.size) return null
+
+  for (const title of [...new Set(titles.map(t => t.trim()).filter(Boolean))]) {
+    const cacheKey = `search:${title}`
+    let cached = findCache.get(cacheKey)
+    if (!cached) {
+      cached = (async () => {
+        const data = await tmdbFetchJson<TmdbSearchResponse>(`/search/tv?query=${encodeURIComponent(title)}&include_adult=false`, _fetch)
+        const results = data?.results ?? []
+        const accepted = results.find(result => [result.name, result.original_name].some(name => name && wanted.has(normalizeTitle(name))))
+        tmdbLog('title search', title, 'results:', results.length, 'accepted:', accepted?.id ?? null)
+        return parseTmdbId(accepted?.id)
+      })()
+      findCache.set(cacheKey, cached)
+    }
+    const id = await cached
+    if (id) return id
+  }
+
+  return null
+}
+
+async function resolveTmdbId (anilistId: number, mapping: Mappings | undefined | null, titles: string[] | undefined, _fetch: typeof fetch) {
+  const directId = parseTmdbId(mapping?.themoviedb_id)
+  if (directId) {
+    tmdbLog('tmdbId from mappings.themoviedb_id', { anilistId, tmdbId: directId })
+    return directId
+  }
+
+  const aniZipImages = await fetchAniZipTmdbImages(anilistId, _fetch)
+  const fromImagesId = parseTmdbId(aniZipImages?.id)
+  if (fromImagesId) {
+    tmdbLog('tmdbId from anizip tmdb images id', { anilistId, tmdbId: fromImagesId })
+    return fromImagesId
+  }
+
+  const fromImdbId = await resolveTmdbIdFromMappings(mapping, _fetch)
+  if (fromImdbId) {
+    tmdbLog('tmdbId from imdb_id /find', { anilistId, tmdbId: fromImdbId })
+    return fromImdbId
+  }
+
+  const fromSearchId = await searchTmdbTvByTitles(titles, _fetch)
+  if (fromSearchId) {
+    tmdbLog('tmdbId from exact title search', { anilistId, tmdbId: fromSearchId })
+    return fromSearchId
+  }
+
+  return null
 }
 
 export function fetchTmdbSeason (tmdbId: number, seasonNumber: number, _fetch: typeof fetch = fetch) {
@@ -85,9 +192,37 @@ export function fetchTmdbSeason (tmdbId: number, seasonNumber: number, _fetch: t
   const cached = seasonCache.get(key)
   if (cached) return cached
 
-  const request = tmdbFetchJson<TmdbSeasonResponse>(`/tv/${tmdbId}/season/${seasonNumber}`, _fetch)
+  const request = (async () => {
+    const data = await tmdbFetchJson<TmdbSeasonResponse>(`/tv/${tmdbId}/season/${seasonNumber}`, _fetch)
+    tmdbLog('season fetch', { tmdbId, seasonNumber, episodes: data?.episodes?.length ?? 0 })
+    return data
+  })()
   seasonCache.set(key, request)
   return request
+}
+
+function fetchTmdbTvSeasonNumbers (tmdbId: number, _fetch: typeof fetch) {
+  const cached = tvSeasonsCache.get(String(tmdbId))
+  if (cached) return cached
+
+  const request = (async () => {
+    const data = await tmdbFetchJson<TmdbTvDetailsResponse>(`/tv/${tmdbId}`, _fetch)
+    const seasons = (data?.seasons ?? [])
+      .flatMap(season => typeof season.season_number === 'number' && season.season_number > 0 && (season.episode_count ?? 0) > 0 ? [Math.trunc(season.season_number)] : [])
+      .sort((a, b) => a - b)
+    tmdbLog('tmdb tv seasons', { tmdbId, seasons })
+    return seasons
+  })()
+  tvSeasonsCache.set(String(tmdbId), request)
+  return request
+}
+
+function pickLogoUrl (logos: Array<{ file_path?: string, iso_639_1?: string | null }> | undefined) {
+  const valid = (logos ?? []).filter(logo => logo?.file_path)
+  const logo = valid.find(image => image.iso_639_1 === 'en') ??
+    valid.find(image => !image.iso_639_1) ??
+    valid[0]
+  return buildTmdbImageUrl(logo?.file_path) ?? null
 }
 
 export function fetchTmdbLogoUrl (tmdbId: number, _fetch: typeof fetch = fetch) {
@@ -97,10 +232,9 @@ export function fetchTmdbLogoUrl (tmdbId: number, _fetch: typeof fetch = fetch) 
   const request = (async () => {
     const data = await tmdbFetchJson<TmdbImagesResponse>(`/tv/${tmdbId}/images?include_image_language=en,null`, _fetch)
     const logos = (data?.logos ?? []).filter(logo => logo?.file_path)
-    const logo = logos.find(image => image.iso_639_1 === 'en') ??
-      logos.find(image => !image.iso_639_1) ??
-      logos[0]
-    return buildTmdbImageUrl(logo?.file_path) ?? null
+    tmdbLog('logos', { tmdbId, count: logos.length })
+    if (!logos.length) tmdbLog('no logos returned by tmdb images', { tmdbId })
+    return pickLogoUrl(logos)
   })()
   logoCache.set(String(tmdbId), request)
   return request
@@ -115,11 +249,19 @@ export function getTmdbSeasonNumbers (episodesRes: EpisodesResponse | null | und
   return seasons.size ? [...seasons].sort((a, b) => a - b) : [1]
 }
 
+function hasExplicitSeasonNumbers (episodesRes: EpisodesResponse | null | undefined) {
+  return Object.values(episodesRes?.episodes ?? {}).some(episode => {
+    const seasonNumber = episode?.seasonNumber ?? episode?.tmdbSeasonNumber
+    return typeof seasonNumber === 'number' && Number.isFinite(seasonNumber) && seasonNumber > 0
+  })
+}
+
 export function findTmdbEpisode (
   seasons: Record<string, TmdbEpisode[]> | undefined,
   seasonNumber: number | undefined,
   episodeNumber: number | undefined,
-  fallbackEpisodeNumber?: number
+  fallbackEpisodeNumber?: number,
+  airDate?: string
 ) {
   if (!seasons) return undefined
 
@@ -130,26 +272,23 @@ export function findTmdbEpisode (
     if (exact) return exact
   }
 
-  if (episodeNumber != null) {
-    const seasonOne = bySeasonEpisode(1, episodeNumber)
-    if (seasonOne) return seasonOne
-  }
-
-  if (fallbackEpisodeNumber != null) {
-    const seasonOne = bySeasonEpisode(1, fallbackEpisodeNumber)
-    if (seasonOne) return seasonOne
-  }
-
-  if (seasonNumber == null && episodeNumber != null) {
+  const date = airDate?.slice(0, 10)
+  if (date) {
     for (const seasonEpisodes of Object.values(seasons)) {
-      const found = seasonEpisodes.find(episodeData => episodeData.episode_number === episodeNumber)
+      const found = seasonEpisodes.find(episodeData => episodeData.air_date === date)
       if (found) return found
     }
   }
 
-  if (seasonNumber == null && fallbackEpisodeNumber != null) {
-    for (const seasonEpisodes of Object.values(seasons)) {
-      const found = seasonEpisodes.find(episodeData => episodeData.episode_number === fallbackEpisodeNumber)
+  const nonEmptySeasonKeys = Object.keys(seasons).filter(key => (seasons[key]?.length ?? 0) > 0)
+  if (nonEmptySeasonKeys.length === 1) {
+    const onlySeason = Number(nonEmptySeasonKeys[0])
+    if (episodeNumber != null) {
+      const found = bySeasonEpisode(onlySeason, episodeNumber)
+      if (found) return found
+    }
+    if (fallbackEpisodeNumber != null) {
+      const found = bySeasonEpisode(onlySeason, fallbackEpisodeNumber)
       if (found) return found
     }
   }
@@ -165,9 +304,12 @@ function finiteNumber (value: unknown) {
 export async function enrichEpisodesWithTmdb (
   episodesRes: EpisodesResponse | null,
   anilistId: number,
-  _fetch: typeof fetch = fetch
+  _fetch: typeof fetch = fetch,
+  titles?: string[]
 ): Promise<EpisodesResponse | null> {
-  if (!episodesRes || !getTmdbApiKey()) return episodesRes
+  const hasApiKey = !!getTmdbApiKey()
+  tmdbLog('enrich start', { anilistId, hasApiKey })
+  if (!episodesRes || !hasApiKey) return episodesRes
 
   try {
     let mapping = episodesRes.mappings
@@ -179,31 +321,57 @@ export async function enrichEpisodesWithTmdb (
       }
     }
 
-    const tmdbId = await resolveTmdbIdFromMappings(mapping, _fetch)
-    if (!tmdbId) return episodesRes
+    const tmdbId = await resolveTmdbId(anilistId, mapping, titles, _fetch)
+    if (!tmdbId) {
+      tmdbWarn('could not resolve TMDB id, keeping anizip data', { anilistId, mappings: mapping ?? null })
+      return episodesRes
+    }
 
     episodesRes.tmdbId = tmdbId
     debug('fetching tmdb enrichment for anilist', anilistId, 'tmdb', tmdbId)
 
-    const seasonNumbers = getTmdbSeasonNumbers(episodesRes)
-    const [logoUrl, seasonResponses] = await Promise.all([
+    const tmdbSeasonNumbers = await fetchTmdbTvSeasonNumbers(tmdbId, _fetch)
+    const explicitSeasons = hasExplicitSeasonNumbers(episodesRes) ? getTmdbSeasonNumbers(episodesRes) : []
+    let fetchSeasons: number[]
+    if (explicitSeasons.length) {
+      const overlap = explicitSeasons.filter(season => tmdbSeasonNumbers.includes(season))
+      fetchSeasons = overlap.length ? overlap : (tmdbSeasonNumbers.length ? tmdbSeasonNumbers : explicitSeasons)
+    } else {
+      fetchSeasons = tmdbSeasonNumbers.length ? tmdbSeasonNumbers : [1]
+    }
+    fetchSeasons = fetchSeasons.slice(0, 15)
+    tmdbLog('season plan', { anilistId, tmdbId, aniZipSeasons: explicitSeasons, tmdbSeasons: tmdbSeasonNumbers, fetching: fetchSeasons })
+
+    const [directLogoUrl, seasonResponses] = await Promise.all([
       fetchTmdbLogoUrl(tmdbId, _fetch),
-      Promise.all(seasonNumbers.map(seasonNumber => fetchTmdbSeason(tmdbId, seasonNumber, _fetch)))
+      Promise.all(fetchSeasons.map(seasonNumber => fetchTmdbSeason(tmdbId, seasonNumber, _fetch)))
     ])
 
-    if (logoUrl) episodesRes.logoUrl = logoUrl
+    let logoUrl = directLogoUrl
+    if (!logoUrl) {
+      const aniZipImages = await fetchAniZipTmdbImages(anilistId, _fetch)
+      logoUrl = pickLogoUrl(aniZipImages?.logos)
+      tmdbLog('logo fallback via anizip images', { anilistId, tmdbId, found: !!logoUrl, logos: aniZipImages?.logos?.length ?? 0 })
+    }
+    if (logoUrl) {
+      episodesRes.logoUrl = logoUrl
+    } else {
+      tmdbLog('no logo found, keeping text title', { anilistId, tmdbId })
+    }
 
     const seasons: Record<string, TmdbEpisode[]> = {}
-    seasonNumbers.forEach((seasonNumber, index) => {
+    fetchSeasons.forEach((seasonNumber, index) => {
       seasons[String(seasonNumber)] = (seasonResponses[index]?.episodes ?? []).filter(episode => typeof episode?.episode_number === 'number')
     })
     episodesRes.tmdbSeasons = seasons
 
+    let matched = 0
     for (const [key, episode] of Object.entries(episodesRes.episodes ?? {})) {
       const absoluteEpisode = finiteNumber(key)
       const episodeNumber = episode.episodeNumber ?? finiteNumber(episode.episode) ?? absoluteEpisode
-      const tmdbEpisode = findTmdbEpisode(seasons, episode.seasonNumber ?? episode.tmdbSeasonNumber, episodeNumber, absoluteEpisode)
+      const tmdbEpisode = findTmdbEpisode(seasons, episode.seasonNumber ?? episode.tmdbSeasonNumber, episodeNumber, absoluteEpisode, episode.airdate ?? episode.airDate)
       if (!tmdbEpisode) continue
+      matched++
 
       episode.tmdbSeasonNumber = tmdbEpisode.season_number ?? episode.seasonNumber
       episode.tmdbEpisodeNumber = tmdbEpisode.episode_number
@@ -215,7 +383,9 @@ export async function enrichEpisodesWithTmdb (
       if (tmdbEpisode.overview) episode.tmdbOverview = tmdbEpisode.overview
       if (typeof tmdbEpisode.runtime === 'number' && tmdbEpisode.runtime > 0) episode.tmdbRuntime = tmdbEpisode.runtime
     }
+    tmdbLog('episode matches', { anilistId, tmdbId, matched, total: Object.keys(episodesRes.episodes ?? {}).length })
   } catch (err) {
+    tmdbWarn('tmdb enrichment failed, falling back to anizip data', err)
     debug('tmdb enrichment failed, falling back to anizip data', err)
   }
 

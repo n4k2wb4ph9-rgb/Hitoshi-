@@ -95,11 +95,14 @@ export function makeEpisodeList (media: Media, episodesRes?: EpisodesResponse | 
   }
 
   const tmdbBySeasonEpisode = new Map<string, TmdbEpisode>()
+  const tmdbByAirDate = new Map<string, TmdbEpisode>()
   for (const [season, seasonEpisodes] of Object.entries(episodesRes?.tmdbSeasons ?? {})) {
     for (const tmdbEpisode of seasonEpisodes) {
       if (typeof tmdbEpisode.episode_number === 'number') tmdbBySeasonEpisode.set(`${season}:${tmdbEpisode.episode_number}`, tmdbEpisode)
+      if (tmdbEpisode.air_date && !tmdbByAirDate.has(tmdbEpisode.air_date)) tmdbByAirDate.set(tmdbEpisode.air_date, tmdbEpisode)
     }
   }
+  const tmdbSeasonKeys = Object.keys(episodesRes?.tmdbSeasons ?? {}).filter(season => (episodesRes?.tmdbSeasons?.[season] ?? []).length > 0)
 
   const findTmdbEpisode = (resolvedEpisode: (Episode & { airdatems?: number }) | undefined, episode: number) => {
     if (!episodesRes?.tmdbSeasons) return undefined
@@ -113,18 +116,20 @@ export function makeEpisodeList (media: Media, episodesRes?: EpisodesResponse | 
       if (exact) return exact
     }
 
-    if (episodeNumber != null) {
-      const seasonOne = tmdbBySeasonEpisode.get(`1:${episodeNumber}`)
-      if (seasonOne) return seasonOne
+    const airDate = (resolvedEpisode?.airdate ?? resolvedEpisode?.airDate)?.slice(0, 10)
+    if (airDate) {
+      const byDate = tmdbByAirDate.get(airDate)
+      if (byDate) return byDate
     }
 
-    const byAbsoluteEpisode = tmdbBySeasonEpisode.get(`1:${episode}`)
-    if (byAbsoluteEpisode) return byAbsoluteEpisode
-
-    if (seasonNumber == null && episodeNumber != null) {
-      for (const [key, tmdbEpisode] of tmdbBySeasonEpisode) {
-        if (key.endsWith(`:${episodeNumber}`)) return tmdbEpisode
+    if (tmdbSeasonKeys.length === 1) {
+      const onlySeason = tmdbSeasonKeys[0]
+      if (episodeNumber != null) {
+        const byEpisode = tmdbBySeasonEpisode.get(`${onlySeason}:${episodeNumber}`)
+        if (byEpisode) return byEpisode
       }
+      const byAbsoluteEpisode = tmdbBySeasonEpisode.get(`${onlySeason}:${episode}`)
+      if (byAbsoluteEpisode) return byAbsoluteEpisode
     }
 
     return undefined
