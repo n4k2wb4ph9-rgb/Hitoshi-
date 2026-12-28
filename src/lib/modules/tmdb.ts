@@ -40,6 +40,14 @@ export interface TmdbTvDetailsResponse {
   seasons?: Array<{ season_number?: number, episode_count?: number, name?: string }>
 }
 
+export interface TmdbMovieDetailsResponse {
+  title?: string
+  overview?: string
+  runtime?: number
+  backdrop_path?: string | null
+  poster_path?: string | null
+}
+
 export interface TmdbSearchResult {
   id: number
   name?: string
@@ -592,6 +600,41 @@ export async function enrichEpisodesWithTmdb (
       episodesRes.logoUrl = fanartLogo
     } else {
       tmdbLog('no fanart logo, keeping text title', { anilistId, tmdbId })
+    }
+
+    // Movies have no TMDB seasons to merge stills/overviews from — attach the
+    // movie's own backdrop/overview/title/runtime to its single episode entry
+    // (synthesizing it when AniZip provided none) so the card shows a
+    // thumbnail and description like TV episodes do.
+    if (tmdbArtwork.kind === 'movie') {
+      const details = await tmdbFetchJson<TmdbMovieDetailsResponse>(`/movie/${tmdbId}`, _fetch)
+      if (details) {
+        const stillUrl = buildTmdbImageUrl(details.backdrop_path, 'w1280') ?? buildTmdbImageUrl(details.poster_path, 'w780')
+        const runtime = details.runtime && details.runtime > 0 ? details.runtime : undefined
+        const first = Object.values(episodesRes.episodes ?? {})[0]
+        if (first) {
+          if (stillUrl && !first.stillUrl) first.stillUrl = stillUrl
+          if (details.overview && !first.tmdbOverview) first.tmdbOverview = details.overview
+          if (details.title && !first.tmdbTitle) first.tmdbTitle = details.title
+          if (runtime && !first.tmdbRuntime) first.tmdbRuntime = runtime
+        } else {
+          episodesRes.episodes = {
+            1: {
+              episode: '1',
+              stillUrl,
+              image: stillUrl,
+              summary: details.overview,
+              tmdbTitle: details.title,
+              tmdbOverview: details.overview,
+              tmdbRuntime: runtime,
+              runtime,
+              length: runtime
+            }
+          }
+          episodesRes.episodeCount = 1
+        }
+        tmdbLog('movie details attached', { anilistId, tmdbId, still: !!stillUrl, overview: !!details.overview })
+      }
     }
 
     const seasons: Record<string, TmdbEpisode[]> = {}
