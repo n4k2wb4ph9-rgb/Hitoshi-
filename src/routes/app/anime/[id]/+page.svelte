@@ -37,6 +37,7 @@
   import { makeEpisodeList } from '#lib/modules/extensions'
   import native from '#lib/modules/native'
   import { settings, SUPPORTS } from '#lib/modules/settings'
+  import { buildTmdbImageUrl } from '#lib/modules/tmdb'
   import { liveAnimeProgress } from '#lib/modules/watchProgress'
   import { since } from '#lib/utils'
   import { goto } from '$app/navigation'
@@ -53,7 +54,8 @@
   // Reset per-media transient UI state when navigating between anime entries
   let lastMediaId = 0
   let tmdbImages: ImagesResponse | null = null
-  let logoFailed = false
+  let loaderLogoFailed = false
+  let pageLogoFailed = false
   let posterFailed = false
   let coverDialogOpen = false
   let trailerDialogOpen = false
@@ -107,7 +109,8 @@
     if (id === lastMediaId) return
     lastMediaId = id
     tmdbImages = null
-    logoFailed = false
+    loaderLogoFailed = false
+    pageLogoFailed = false
     posterFailed = false
     quickActionsOpen = false
     moreSheetOpen = false
@@ -129,18 +132,23 @@
 
   // Logo selection: loader-enriched TMDB logo (full URL from eps.logoUrl) first,
   // then page-local AniZip images fallback (file_path may be a bare TMDB path)
-  $: loaderLogoUrl = !logoFailed ? (eps?.logoUrl ?? '') : ''
+  $: loaderLogoUrl = !loaderLogoFailed ? (eps?.logoUrl ?? '') : ''
   $: pageLogoUrl = (() => {
-    if (logoFailed || !tmdbImages?.logos?.length) return ''
+    if (pageLogoFailed || !tmdbImages?.logos?.length) return ''
     const sorted = [...tmdbImages.logos].sort((a, b) => (b.vote_average ?? 0) - (a.vote_average ?? 0))
     const filePath = sorted.find(l => l.iso_639_1 === 'en')?.file_path ??
       sorted.find(l => l.iso_639_1 == null)?.file_path ??
       sorted[0]?.file_path ??
       ''
-    if (!filePath) return ''
-    return /^https?:\/\//i.test(filePath) ? filePath : `https://image.tmdb.org/t/p/w500${filePath.startsWith('/') ? filePath : `/${filePath}`}`
+    return buildTmdbImageUrl(filePath) ?? ''
   })()
+
   $: logoUrl = loaderLogoUrl || pageLogoUrl
+
+  function handleLogoError () {
+    if (eps?.logoUrl && logoUrl === eps.logoUrl) loaderLogoFailed = true
+    else pageLogoFailed = true
+  }
 
   $: posterUrl = !posterFailed ? (cover(media) ?? '') : ''
   $: displayTitle = getTitle(media)
@@ -740,7 +748,7 @@
       <header class='ad-topbar' class:is-visible={topbarVisible} aria-hidden={!topbarVisible}>
         <div class='ad-topbar-logo-slot'>
           {#if logoUrl}
-            <img class='ad-topbar-logo-img' src={logoUrl} alt={displayTitle} onerror={() => { logoFailed = true }} />
+            <img class='ad-topbar-logo-img' src={logoUrl} alt={displayTitle} onerror={handleLogoError} />
           {:else}
             <span class='ad-topbar-logo-text'>{displayTitle}</span>
           {/if}
@@ -778,7 +786,7 @@
         <div class='ad-hero-content'>
           <div class='ad-hero-logo-wrap' bind:this={heroLogoWrapEl}>
             {#if logoUrl}
-              <img class='ad-hero-logo-img' src={logoUrl} alt={displayTitle} onerror={() => { logoFailed = true }} />
+              <img class='ad-hero-logo-img' src={logoUrl} alt={displayTitle} onerror={handleLogoError} />
             {:else}
               <h1 class='ad-hero-title-text'>{displayTitle}</h1>
             {/if}

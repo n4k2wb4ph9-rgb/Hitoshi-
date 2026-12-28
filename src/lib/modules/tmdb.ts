@@ -39,8 +39,14 @@ export interface TmdbTvDetailsResponse {
   seasons?: Array<{ season_number?: number, episode_count?: number, name?: string }>
 }
 
+export interface TmdbSearchResult {
+  id: number
+  name?: string
+  original_name?: string
+}
+
 export interface TmdbSearchResponse {
-  results?: Array<{ id: number, name?: string, original_name?: string }>
+  results?: TmdbSearchResult[]
 }
 
 const seasonCache = new Map<string, Promise<TmdbSeasonResponse | null>>()
@@ -79,6 +85,7 @@ function isBearerToken (key: string) {
 export function buildTmdbImageUrl (filePath: string | null | undefined, size = 'w500') {
   if (!filePath) return undefined
   if (/^https?:\/\//i.test(filePath)) return filePath
+  if (filePath.startsWith('/t/p/')) return `https://image.tmdb.org${filePath}`
   return `https://image.tmdb.org/t/p/${size}${filePath.startsWith('/') ? filePath : `/${filePath}`}`
 }
 
@@ -156,7 +163,17 @@ async function searchTmdbTvByTitles (titles: string[] | undefined, _fetch: typeo
       cached = (async () => {
         const data = await tmdbFetchJson<TmdbSearchResponse>(`/search/tv?query=${encodeURIComponent(title)}&include_adult=false`, _fetch)
         const results = data?.results ?? []
-        const accepted = results.find(result => [result.name, result.original_name].some(name => name && wanted.has(normalizeTitle(name))))
+        const isExact = (result: TmdbSearchResult) =>
+          [result.name, result.original_name].some(name => name && wanted.has(normalizeTitle(name)))
+        const isFranchise = (result: TmdbSearchResult) =>
+          [result.name, result.original_name].some(name => {
+            if (!name) return false
+            const normalized = normalizeTitle(name)
+            return normalized.length >= 3 && [...wanted].some(w => w.startsWith(normalized) || normalized.startsWith(w))
+          })
+        // Exact title first; then franchise prefix (e.g. AniList "Clannad: After Story" -> TMDB series "Clannad",
+        // whose season 2 is After Story — airdate/season matching downstream picks the right season)
+        const accepted = results.find(isExact) ?? results.slice(0, 5).find(isFranchise)
         tmdbLog('title search', title, 'results:', results.length, 'accepted:', accepted?.id ?? null)
         return parseTmdbId(accepted?.id)
       })()
@@ -359,6 +376,11 @@ export async function enrichEpisodesWithTmdb (
     const tmdbId = resolved.tmdbId
     if (!tmdbId) {
       dbg.error = 'could not resolve TMDB id from mappings/images/imdb/search'
+      // Still surface a series logo from the AniZip TMDB-images endpoint when possible
+      const aniZipImages = await fetchAniZipTmdbImages(anilistId, _fetch)
+      const fallbackLogo = pickLogoUrl(aniZipImages?.logos)
+      dbg.logoCount = aniZipImages?.logos?.length ?? 0
+      if (fallbackLogo) episodesRes.logoUrl = fallbackLogo
       tmdbWarn('could not resolve TMDB id, keeping anizip data', { anilistId, mappings: mapping ?? null })
       return episodesRes
     }
