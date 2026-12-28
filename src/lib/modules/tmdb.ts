@@ -182,10 +182,37 @@ function normalizeTitle (value: string) {
 async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof fetch) {
   if (!titles?.length || !getTmdbApiKey()) return null
 
-  const wanted = new Set(titles.map(normalizeTitle).filter(Boolean))
+  // AniList titles often carry season/year decorations TMDB series names lack
+  // (e.g. "Ranma1/2 (2024) Season 3" is TMDB series "Ranma1/2"); add stripped
+  // variants to both the wanted set (matching) and the query list (searching).
+  // Downstream season/airdate matching picks the actual season.
+  const stripDecorations = (value: string) =>
+    normalizeTitle(value)
+      .replace(/\b\d{4}\b/g, ' ')
+      .replace(/\b(season|cour|part)\s*\d*\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  const wanted = new Set<string>()
+  for (const title of titles) {
+    const normalized = normalizeTitle(title)
+    if (normalized) wanted.add(normalized)
+    const stripped = stripDecorations(title)
+    if (stripped) wanted.add(stripped)
+  }
   if (!wanted.size) return null
 
-  for (const title of [...new Set(titles.map(t => t.trim()).filter(Boolean))]) {
+  const queries = [...new Set(titles.flatMap(t => {
+    const raw = t.trim()
+    if (!raw) return []
+    const stripped = raw
+      .replace(/\(\d{4}\)/g, '')
+      .replace(/\bseason\s*\d+/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    return stripped && stripped !== raw ? [raw, stripped] : [raw]
+  }))]
+
+  for (const title of queries) {
     const cacheKey = `search:${title}`
     let cached = findCache.get(cacheKey)
     if (!cached) {
