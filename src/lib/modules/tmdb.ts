@@ -1,7 +1,7 @@
 import Debug from 'debug'
 
 import { mappings } from './anizip'
-import { fetchFanartLogoUrl } from './fanart'
+import { fetchFanartLogoUrl, getFanartApiKey, getLastFanartError } from './fanart'
 
 import type { EpisodesResponse, ImagesResponse, Mappings, TmdbDebugInfo, TmdbEpisode } from './anizip/types'
 
@@ -490,6 +490,7 @@ export async function enrichEpisodesWithTmdb (
   resetLastTmdbError()
   const dbg: TmdbDebugInfo = {
     hasApiKey,
+    fanartKey: !!getFanartApiKey(),
     anilistId,
     tmdbId: null,
     source: 'NONE',
@@ -557,7 +558,9 @@ export async function enrichEpisodesWithTmdb (
     // the TMDB images probe above establishes tv/movie kind and logo counts.
     dbg.logoCount = tmdbArtwork.logoCount
     const tvdbId = parseTmdbId(mapping?.thetvdb_id) ?? (tmdbArtwork.kind === 'tv' ? await fetchTmdbTvdbId(tmdbId, _fetch) : null)
+    dbg.tvdbId = tvdbId
     const fanartLogo = await fetchFanartLogoUrl(tmdbId, tvdbId, tmdbArtwork.kind, _fetch)
+    dbg.fanartError = getLastFanartError() ?? undefined
     if (fanartLogo) {
       episodesRes.logoUrl = fanartLogo
     } else {

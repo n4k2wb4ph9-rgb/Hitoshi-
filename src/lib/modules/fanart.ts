@@ -7,6 +7,7 @@ interface FanartImage {
 }
 
 interface FanartImagesResponse {
+  status?: string
   clearlogo?: FanartImage[]
   hdtvlogo?: FanartImage[]
   clearart?: FanartImage[]
@@ -18,6 +19,19 @@ interface FanartImagesResponse {
 }
 
 const fanartLogoCache = new Map<string, Promise<string | null>>()
+
+// How the last Fanart request failed ('network error' = no response at all,
+// 'api error' = Fanart returned an error body), for diagnostics.
+let lastFanartError: string | null = null
+
+export function getLastFanartError () {
+  return lastFanartError
+}
+
+function noteFanartResponse (data: FanartImagesResponse | null) {
+  if (!data) lastFanartError = 'network error'
+  else if (data.status === 'error') lastFanartError = 'api error'
+}
 
 export function getFanartApiKey () {
   const raw = import.meta.env.VITE_FANART_API_KEY?.trim().replace(/^["']+|["']+$/g, '')
@@ -59,14 +73,21 @@ export function fetchFanartLogoUrl (tmdbId: number, tvdbId: number | null, kind:
 
   const request = (async () => {
     const key = encodeURIComponent(apiKey)
+    lastFanartError = null
     if (kind === 'movie') {
-      return pickFanartLogo(await safefetch<FanartImagesResponse>(_fetch, `https://webservice.fanart.tv/v3/movies/${tmdbId}?api_key=${key}`))
+      const data = await safefetch<FanartImagesResponse>(_fetch, `https://webservice.fanart.tv/v3/movies/${tmdbId}?api_key=${key}`)
+      noteFanartResponse(data)
+      return pickFanartLogo(data)
     }
     if (tvdbId) {
-      const logo = pickFanartLogo(await safefetch<FanartImagesResponse>(_fetch, `https://webservice.fanart.tv/v3/tv/${tvdbId}?api_key=${key}`))
+      const data = await safefetch<FanartImagesResponse>(_fetch, `https://webservice.fanart.tv/v3/tv/${tvdbId}?api_key=${key}`)
+      noteFanartResponse(data)
+      const logo = pickFanartLogo(data)
       if (logo) return logo
     }
-    return pickFanartLogo(await safefetch<FanartImagesResponse>(_fetch, `https://webservice.fanart.tv/v3/tv/${tmdbId}?api_key=${key}&source=tmdb`))
+    const data = await safefetch<FanartImagesResponse>(_fetch, `https://webservice.fanart.tv/v3/tv/${tmdbId}?api_key=${key}&source=tmdb`)
+    noteFanartResponse(data)
+    return pickFanartLogo(data)
   })().then(url => {
     // Never cache a miss for the whole app session
     if (!url) fanartLogoCache.delete(String(tmdbId))
