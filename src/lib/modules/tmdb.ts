@@ -52,6 +52,7 @@ export interface TmdbSearchResponse {
 
 const seasonCache = new Map<string, Promise<TmdbSeasonResponse | null>>()
 const tmdbArtworkCache = new Map<string, Promise<TmdbArtworkResult>>()
+const tvdbIdCache = new Map<string, Promise<number | null>>()
 const findCache = new Map<string, Promise<number | null>>()
 const tvSeasonsCache = new Map<string, Promise<number[]>>()
 const aniZipImagesCache = new Map<number, Promise<ImagesResponse | null>>()
@@ -293,9 +294,10 @@ function pickBackdropUrl (images: Array<{ file_path?: string, iso_639_1?: string
   const valid = (images ?? []).filter(image => image?.file_path)
   if (!valid.length) return null
   const byVote = (a: { vote_average?: number }, b: { vote_average?: number }) => (b.vote_average ?? 0) - (a.vote_average ?? 0)
-  const english = valid.filter(image => image.iso_639_1 === 'en')
+  // Prefer language-neutral (no-language) artwork; English next, then anything
   const neutral = valid.filter(image => !image.iso_639_1)
-  const pool = english.length ? english : (neutral.length ? neutral : valid)
+  const english = valid.filter(image => image.iso_639_1 === 'en')
+  const pool = neutral.length ? neutral : (english.length ? english : valid)
   return buildTmdbImageUrl([...pool].sort(byVote)[0]?.file_path, 'w1280') ?? null
 }
 
@@ -303,6 +305,7 @@ interface TmdbArtworkResult {
   logoUrl: string | null
   logoCount: number
   backdropUrl: string | null
+  kind: 'tv' | 'movie' | null
 }
 
 function fetchTmdbArtworkById (tmdbId: number, _fetch: typeof fetch) {
@@ -311,13 +314,15 @@ function fetchTmdbArtworkById (tmdbId: number, _fetch: typeof fetch) {
 
   const request = (async (): Promise<TmdbArtworkResult> => {
     let data = await tmdbFetchJson<TmdbImagesResponse>(`/tv/${tmdbId}/images?include_image_language=en,null`, _fetch)
+    const tvData = data
     // Movie IDs 404 on /tv — fall back to the movie images endpoint
     data ??= await tmdbFetchJson<TmdbImagesResponse>(`/movie/${tmdbId}/images?include_image_language=en,null`, _fetch)
+    const kind: TmdbArtworkResult['kind'] = tvData ? 'tv' : (data ? 'movie' : null)
     const logos = (data?.logos ?? []).filter(logo => logo?.file_path)
     const backdropUrl = pickBackdropUrl(data?.backdrops)
-    tmdbLog('tmdb artwork', { tmdbId, logos: logos.length, backdrop: !!backdropUrl })
+    tmdbLog('tmdb artwork', { tmdbId, logos: logos.length, backdrop: !!backdropUrl, kind })
     if (!logos.length) tmdbLog('no logos returned by tmdb images', { tmdbId })
-    return { logoUrl: pickLogoUrl(logos), logoCount: logos.length, backdropUrl }
+    return { logoUrl: pickLogoUrl(logos), logoCount: logos.length, backdropUrl, kind }
   })().then(result => {
     if (!result.logoCount && !result.backdropUrl) tmdbArtworkCache.delete(String(tmdbId))
     return result
@@ -328,6 +333,27 @@ function fetchTmdbArtworkById (tmdbId: number, _fetch: typeof fetch) {
 
 function fetchTmdbLogoResult (tmdbId: number, _fetch: typeof fetch) {
   return fetchTmdbArtworkById(tmdbId, _fetch).then(result => ({ url: result.logoUrl, count: result.logoCount }))
+}
+
+interface TmdbExternalIdsResponse {
+  tvdb_id?: number | null
+}
+
+// TVDB id for a TMDB series (needed by Fanart.tv's /v3/tv endpoint),
+// via TMDB external_ids. Null for movies / unmapped series / failures.
+function fetchTmdbTvdbId (tmdbId: number, _fetch: typeof fetch) {
+  const cached = tvdbIdCache.get(String(tmdbId))
+  if (cached) return cached
+
+  const request = (async () => {
+    const data = await tmdbFetchJson<TmdbExternalIdsResponse>(`/tv/${tmdbId}/external_ids`, _fetch)
+    return parseTmdbId(data?.tvdb_id)
+  })().then(id => {
+    if (!id) tvdbIdCache.delete(String(tmdbId))
+    return id
+  })
+  tvdbIdCache.set(String(tmdbId), request)
+  return request
 }
 
 export function fetchTmdbLogoUrl (tmdbId: number, _fetch: typeof fetch = fetch) {
@@ -358,10 +384,14 @@ export function fetchMediaArtwork (anilistId: number, titles?: string[], _fetch:
     let logoUrl: string | null = null
     let backdropUrl: string | null = null
     if (tmdbId) {
-      logoUrl = await fetchFanartLogoUrl(tmdbId, _fetch)
       const tmdbArtwork = await fetchTmdbArtworkById(tmdbId, _fetch)
-      logoUrl ??= tmdbArtwork.logoUrl
       backdropUrl = tmdbArtwork.backdropUrl
+      logoUrl = tmdbArtwork.logoUrl
+      // Fanart.tv logo overrides the TMDB logo; TV lookups need the TVDB id
+      // (AniZip mapping shortcut, else TMDB external_ids), movies use TMDB id.
+      const tvdbId = parseTmdbId(mapping?.thetvdb_id) ?? (tmdbArtwork.kind === 'tv' ? await fetchTmdbTvdbId(tmdbId, _fetch) : null)
+      const fanartLogo = await fetchFanartLogoUrl(tmdbId, tvdbId, tmdbArtwork.kind, _fetch)
+      if (fanartLogo) logoUrl = fanartLogo
     }
     if (!logoUrl || !backdropUrl) {
       const aniZipImages = await fetchAniZipTmdbImages(anilistId, _fetch)
