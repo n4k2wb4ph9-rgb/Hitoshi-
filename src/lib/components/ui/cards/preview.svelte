@@ -51,17 +51,17 @@
     {/if}
   </div>
   <div class='w-full px-4 bg-muted relative z-10'>
-    <div class='flex items-center justify-center w-full h-16 pt-2' title={title(media)}>
+    <div class='flex items-center justify-start w-full h-16 pt-2' title={title(media)}>
       {#await artworkPromise}
-        <span class='text-lg font-bold truncate text-foreground text-center'>{title(media)}</span>
+        <span class='text-lg font-bold truncate text-foreground min-w-0'>{title(media)}</span>
       {:then artwork}
         {#if artwork.logoUrl}
           <Load src={artwork.logoUrl} alt={title(media)} class='max-h-14 w-auto max-w-full object-contain drop-shadow' />
         {:else}
-          <span class='text-lg font-bold truncate text-foreground text-center'>{title(media)}</span>
+          <span class='text-lg font-bold truncate text-foreground min-w-0'>{title(media)}</span>
         {/if}
       {:catch}
-        <span class='text-lg font-bold truncate text-foreground text-center'>{title(media)}</span>
+        <span class='text-lg font-bold truncate text-foreground min-w-0'>{title(media)}</span>
       {/await}
     </div>
     <div class='flex flex-row'>
