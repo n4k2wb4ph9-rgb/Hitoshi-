@@ -37,6 +37,7 @@
   import { makeEpisodeList } from '#lib/modules/extensions'
   import native from '#lib/modules/native'
   import { settings, SUPPORTS } from '#lib/modules/settings'
+  import { isTmdbDebugEnabled } from '#lib/modules/tmdb'
   import { liveAnimeProgress } from '#lib/modules/watchProgress'
   import { since } from '#lib/utils'
   import { goto } from '$app/navigation'
@@ -46,7 +47,7 @@
   $: anime = data.anime
   $: info = data.info
   $: eps = data.eps
-  $: media = ($info.data?.Media ?? $anime.Media!) as Media
+  $: media = ($info.data?.Media ?? ($anime ? $anime.Media! : undefined)) as Media
   $: fullMedia = $info.data?.Media
   $: mediaId = media.id
 
@@ -714,9 +715,7 @@
   }
 
   onMount(() => {
-    try {
-      showTmdbDebug = localStorage.getItem('tmdb:debug') === '1'
-    } catch {}
+    showTmdbDebug = isTmdbDebugEnabled()
     syncMoreVisibility()
     updateTopbar()
     window.addEventListener('resize', handleResize)
@@ -789,7 +788,7 @@
           </div>
           {#if showTmdbDebug}
             <div class='ad-tmdb-debug'>
-              tmdb | key: {eps?.tmdbDebug?.hasApiKey ? 'yes' : 'no'} | anilist: {mediaId} | tmdbId: {eps?.tmdbDebug?.tmdbId ?? 'NONE'} ({eps?.tmdbDebug?.source ?? 'NONE'}) | seasons: {(eps?.tmdbDebug?.seasonsFetched ?? []).join(',') || '-'} | matched: {eps?.tmdbDebug?.episodesMatched ?? 0}/{eps?.tmdbDebug?.episodesTotal ?? 0} | logos: {eps?.tmdbDebug?.logoCount ?? 0}{#if eps?.tmdbDebug?.error} | error: {eps.tmdbDebug.error}{/if}
+              tmdb | key: {eps?.tmdbDebug?.hasApiKey ? 'yes' : 'no'} | anilist: {mediaId} | tmdbId: {eps?.tmdbDebug?.tmdbId ?? 'NONE'} ({eps?.tmdbDebug?.source ?? 'NONE'}) | seasons: {(eps?.tmdbDebug?.seasonsFetched ?? []).join(',') || '-'} | matched: {eps?.tmdbDebug?.episodesMatched ?? 0}/{eps?.tmdbDebug?.episodesTotal ?? 0} | logos: {eps?.tmdbDebug?.logoCount ?? 0}{#if eps?.tmdbDebug?.error} | error: {eps.tmdbDebug.error}{/if}{#if $info?.error} | AniList: {$info.error.message}{/if}
             </div>
           {/if}
         </div>

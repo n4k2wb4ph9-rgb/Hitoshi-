@@ -4,6 +4,7 @@
   import Maximize2 from '@lucide/svelte/icons/maximize-2'
   import Share2 from '@lucide/svelte/icons/share-2'
 
+  import type { Media } from '#lib/modules/anilist'
   import type { LayoutData } from './$types'
 
   import { page } from '#lib/app-state'
@@ -32,7 +33,7 @@
 
   $: anime = data.anime
   $: info = data.info
-  $: media = $info.data?.Media ?? $anime.Media!
+  $: media = ($info.data?.Media ?? ($anime ? $anime.Media : undefined)) as Media
   $: eps = data.eps
   $: logoUrl = eps?.logoUrl
   let logoFailed = false
