@@ -39,7 +39,9 @@ export const load: LayoutLoad = async ({ params, fetch }) => {
   }
 
   try {
-    const media = storeResult ? get(storeResult).Media : undefined
+    // Fall back to the animePage store's cached data for titles when asyncStore
+    // rejected (e.g. AniList rate limit) so TMDB title search can still run.
+    const media = storeResult ? get(storeResult).Media : get(info).data?.Media
     const titles = media
       ? [media.title?.english, media.title?.userPreferred, media.title?.romaji, media.title?.native, ...(media.synonyms ?? [])]
           .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
