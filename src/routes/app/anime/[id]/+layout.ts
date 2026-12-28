@@ -78,7 +78,7 @@ export const load: LayoutLoad = async ({ params, fetch }) => {
       ? [media.title?.english, media.title?.userPreferred, media.title?.romaji, media.title?.native, ...(media.synonyms ?? [])]
           .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
       : undefined
-    eps = await enrichEpisodesWithTmdb(eps, epsId, fetch, titles, media?.format)
+    eps = await enrichEpisodesWithTmdb(eps, epsId, fetch, titles, media?.format, media?.seasonYear ?? media?.startDate?.year)
 
     const infoError = errorMessageOf(get(info))
     const combinedError = [aniListError, infoError].filter(Boolean).join('; ')

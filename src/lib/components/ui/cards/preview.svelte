@@ -29,7 +29,7 @@
   $: spoiler = $settings.hideSpoilers && ['CURRENT', 'PLANNING'].includes($status!)
   $: mediaTitles = [media.title?.english, media.title?.userPreferred, media.title?.romaji, media.title?.native, ...(media.synonyms ?? [])]
     .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
-  $: artworkPromise = fetchMediaArtwork(media.id, mediaTitles, media.format)
+  $: artworkPromise = fetchMediaArtwork(media.id, mediaTitles, media.format, media.seasonYear ?? media.startDate?.year)
 </script>
 
 <div class={cn('!absolute w-[17.5rem] h-80 left-1/2 right-1/2 top-0 bottom-0 m-auto bg-muted z-30 rounded cursor-pointer absolute-container', className)}>
