@@ -19,6 +19,35 @@ export const load: LayoutLoad = async ({ params, fetch }) => {
   const store = asyncStore(IDMedia, { id }, { requestPolicy: 'cache-first' })
 
   const info = client.animePage(id)
+
+  // Subscribe immediately so the cache-and-network fetch runs concurrently
+  // with the AniZip/asyncStore awaits below; get(info) alone would subscribe
+  // too late and miss the data. Resolves with first data, error, or timeout.
+  type InfoValue = Parameters<Parameters<typeof info.subscribe>[0]>[0]
+  const infoDataPromise = new Promise<InfoValue['data']>(resolve => {
+    let settled = false
+    let unsub: () => void = () => {}
+    unsub = info.subscribe(v => {
+      if (settled) return
+      if (v.data) {
+        settled = true
+        unsub()
+        resolve(v.data)
+      } else if (v.error) {
+        settled = true
+        unsub()
+        resolve(undefined)
+      }
+    })
+    setTimeout(() => {
+      if (!settled) {
+        settled = true
+        unsub()
+        resolve(undefined)
+      }
+    }, 2000)
+  })
+
   let eps = await episodes(id, fetch)
   let epsId = id
 
@@ -39,9 +68,12 @@ export const load: LayoutLoad = async ({ params, fetch }) => {
   }
 
   try {
-    // Fall back to the animePage store's cached data for titles when asyncStore
+    // Fall back to the animePage store's data for titles when asyncStore
     // rejected (e.g. AniList rate limit) so TMDB title search can still run.
-    const media = storeResult ? get(storeResult).Media : get(info).data?.Media
+    // Awaited briefly: the store was subscribed at load start (above), so its
+    // cache-and-network fetch has usually settled by now.
+    const infoData = storeResult ? undefined : await infoDataPromise
+    const media = storeResult ? get(storeResult).Media : infoData?.Media
     const titles = media
       ? [media.title?.english, media.title?.userPreferred, media.title?.romaji, media.title?.native, ...(media.synonyms ?? [])]
           .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
