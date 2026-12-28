@@ -44,6 +44,8 @@ export interface TmdbSearchResult {
   id: number
   name?: string
   original_name?: string
+  title?: string
+  original_title?: string
 }
 
 export interface TmdbSearchResponse {
@@ -177,7 +179,7 @@ function normalizeTitle (value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ')
 }
 
-async function searchTmdbTvByTitles (titles: string[] | undefined, _fetch: typeof fetch) {
+async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof fetch) {
   if (!titles?.length || !getTmdbApiKey()) return null
 
   const wanted = new Set(titles.map(normalizeTitle).filter(Boolean))
@@ -200,8 +202,18 @@ async function searchTmdbTvByTitles (titles: string[] | undefined, _fetch: typeo
           })
         // Exact title first; then franchise prefix (e.g. AniList "Clannad: After Story" -> TMDB series "Clannad",
         // whose season 2 is After Story — airdate/season matching downstream picks the right season)
-        const accepted = results.find(isExact) ?? results.slice(0, 5).find(isFranchise)
-        tmdbLog('title search', title, 'results:', results.length, 'accepted:', accepted?.id ?? null)
+        let accepted = results.find(isExact) ?? results.slice(0, 5).find(isFranchise)
+        tmdbLog('tv title search', title, 'results:', results.length, 'accepted:', accepted?.id ?? null)
+        if (!accepted) {
+          // Movies never appear in TV search results — fall back to movie search
+          // (exact match only: franchise-prefix matching could grab a different film)
+          const movieData = await tmdbFetchJson<TmdbSearchResponse>(`/search/movie?query=${encodeURIComponent(title)}&include_adult=false`, _fetch)
+          const movieResults = movieData?.results ?? []
+          const isExactMovie = (result: TmdbSearchResult) =>
+            [result.title, result.original_title, result.name, result.original_name].some(name => name && wanted.has(normalizeTitle(name)))
+          accepted = movieResults.find(isExactMovie)
+          tmdbLog('movie title search', title, 'results:', movieResults.length, 'accepted:', accepted?.id ?? null)
+        }
         return parseTmdbId(accepted?.id)
       })().then(id => {
         if (!id) findCache.delete(cacheKey)
@@ -237,7 +249,7 @@ async function resolveTmdbId (anilistId: number, mapping: Mappings | undefined |
     return { tmdbId: fromImdbId, source: 'imdb-find' }
   }
 
-  const fromSearchId = await searchTmdbTvByTitles(titles, _fetch)
+  const fromSearchId = await searchTmdbByTitles(titles, _fetch)
   if (fromSearchId) {
     tmdbLog('tmdbId from exact title search', { anilistId, tmdbId: fromSearchId })
     return { tmdbId: fromSearchId, source: 'title-search' }
