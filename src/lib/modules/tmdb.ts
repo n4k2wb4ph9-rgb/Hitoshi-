@@ -49,13 +49,27 @@ const findCache = new Map<string, Promise<number | null>>()
 const tvSeasonsCache = new Map<string, Promise<number[]>>()
 const aniZipImagesCache = new Map<number, Promise<ImagesResponse | null>>()
 
+function tmdbDebugFromUrl () {
+  try {
+    // Hash-routed SPA: the param may sit in location.search (before #) or inside the hash route
+    return `${location.search} ${location.hash}`.includes('tmdb_debug=1')
+  } catch {
+    return false
+  }
+}
+
 function tmdbDebugEnabled () {
   if (import.meta.env.DEV) return true
+  if (tmdbDebugFromUrl()) return true
   try {
     return localStorage.getItem('tmdb:debug') === '1'
   } catch {
     return false
   }
+}
+
+export function isTmdbDebugEnabled () {
+  return tmdbDebugEnabled()
 }
 
 function tmdbLog (...args: unknown[]) {

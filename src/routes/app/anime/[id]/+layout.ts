@@ -9,6 +9,11 @@ import { IDMedia } from '#lib/modules/anilist/queries'
 import { episodes } from '#lib/modules/anizip'
 import { enrichEpisodesWithTmdb } from '#lib/modules/tmdb'
 
+function errorMessageOf (value: unknown) {
+  const err = (value as { error?: { message?: string } } | null | undefined)?.error
+  return err?.message
+}
+
 export const load: LayoutLoad = async ({ params, fetch }) => {
   const id = Number(params.id)
   const store = asyncStore(IDMedia, { id }, { requestPolicy: 'cache-first' })
@@ -17,9 +22,16 @@ export const load: LayoutLoad = async ({ params, fetch }) => {
   let eps = await episodes(id, fetch)
   let epsId = id
 
-  if (!eps?.mappings?.anidb_id) {
-    const anime = await store
-    const parentID = getParentForSpecial(get(anime).Media!)
+  // asyncStore rejects on GraphQL errors (e.g. rate limits). Never let that
+  // abort the load before TMDB enrichment has had a chance to run.
+  let aniListError: string | undefined
+  const storeResult = await store.catch((err: unknown) => {
+    aniListError = err instanceof Error ? err.message : String(err)
+    return null
+  })
+
+  if (!eps?.mappings?.anidb_id && storeResult) {
+    const parentID = getParentForSpecial(get(storeResult).Media!)
     if (parentID) {
       eps = await episodes(parentID, fetch)
       epsId = parentID
@@ -27,17 +39,23 @@ export const load: LayoutLoad = async ({ params, fetch }) => {
   }
 
   try {
-    const anime = await store
-    const media = get(anime).Media
+    const media = storeResult ? get(storeResult).Media : undefined
     const titles = media
       ? [media.title?.english, media.title?.userPreferred, media.title?.romaji, media.title?.native, ...(media.synonyms ?? [])]
           .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
       : undefined
     eps = await enrichEpisodesWithTmdb(eps, epsId, fetch, titles)
+
+    const infoError = errorMessageOf(get(info))
+    const combinedError = [aniListError, infoError].filter(Boolean).join('; ')
+    if (combinedError && eps?.tmdbDebug) {
+      eps.tmdbDebug.error = eps.tmdbDebug.error ? `${eps.tmdbDebug.error}; AniList: ${combinedError}` : `AniList: ${combinedError}`
+    }
+
     return {
       eps,
       info,
-      anime
+      anime: storeResult!
     }
   } catch (err) {
     return error(500, err as Error)
