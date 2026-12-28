@@ -947,7 +947,6 @@
                   {:else}
                     <div class='ad-episode-media-placeholder' aria-hidden='true' />
                   {/if}
-                  <div class='ad-episode-blur' aria-hidden='true' />
                   <div class='ad-episode-scrim' aria-hidden='true' />
 
                   <button
@@ -2242,16 +2241,6 @@
     width: 100%;
     height: 100%;
     background: linear-gradient(155deg, #3a404c 0%, #24262e 55%, #16171c 100%);
-  }
-
-  .ad-episode-blur {
-    position: absolute;
-    inset: 0;
-    backdrop-filter: blur(22px) saturate(135%);
-    -webkit-backdrop-filter: blur(22px) saturate(135%);
-    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 28%, rgba(0, 0, 0, 0.72) 48%, #000000 62%);
-    -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 28%, rgba(0, 0, 0, 0.72) 48%, #000000 62%);
-    pointer-events: none;
   }
 
   .ad-episode-scrim {
