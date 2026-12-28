@@ -35,7 +35,7 @@
 
 </script>
 
-{#await fetchMediaArtwork(id, titles, media.format)}
+{#await fetchMediaArtwork(id, titles, media.format, media.seasonYear ?? media.startDate?.year)}
   {#if src}
     <Load {src} alt={title(media)} class={className} on:load={verifyThumbnail} />
   {/if}

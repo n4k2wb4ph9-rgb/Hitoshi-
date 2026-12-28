@@ -55,6 +55,9 @@ export interface TmdbSearchResult {
   title?: string
   original_title?: string
   first_air_date?: string
+  release_date?: string
+  popularity?: number
+  vote_count?: number
 }
 
 export interface TmdbSearchResponse {
@@ -188,7 +191,7 @@ function normalizeTitle (value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ')
 }
 
-async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof fetch, format?: string | null) {
+async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof fetch, format?: string | null, year?: number | null) {
   if (!titles?.length || !getTmdbApiKey()) return null
 
   // AniList titles often carry season/year decorations TMDB series names lack
@@ -210,6 +213,21 @@ async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof 
   }
   if (!wanted.size) return null
 
+  // Release years to prefer among otherwise-equal matches: years named in the
+  // AniList titles plus the AniList seasonYear/startDate year when supplied.
+  // (TMDB sometimes dates a film by a later territory release, so this is a
+  // preference only — popularity decides when no candidate matches the year.)
+  const wantedYears = new Set<string>(titles.flatMap(t => t.match(/\b(?:19|20)\d{2}\b/g) ?? []))
+  if (year) wantedYears.add(String(year))
+
+  // TMDB often suffixes film titles AniList lacks (e.g. the anime film is
+  // "A Silent Voice: The Movie" on TMDB vs AniList "A Silent Voice"), so
+  // movie matching also accepts titles equal modulo a trailing
+  // "the movie"/"movie".
+  const stripMovieSuffix = (normalized: string) =>
+    normalized.replace(/\s+(?:the\s+)?movie$/, '').trim()
+  const wantedLoose = new Set([...wanted].map(stripMovieSuffix))
+
   const queries = [...new Set(titles.flatMap(t => {
     const raw = t.trim()
     if (!raw) return []
@@ -222,7 +240,7 @@ async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof 
   }))]
 
   for (const title of queries) {
-    const cacheKey = `search:${title}`
+    const cacheKey = `search:${format ?? ''}:${year ?? ''}:${title}`
     let cached = findCache.get(cacheKey)
     if (!cached) {
       cached = (async () => {
@@ -241,7 +259,6 @@ async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof 
           // whose season 2 is After Story — airdate/season matching downstream picks the right season).
           // When several exact matches exist (e.g. Ranma1/2 1989 vs 2024), prefer the one whose
           // first air year appears in the AniList titles.
-          const wantedYears = new Set(titles.flatMap(t => t.match(/\b(?:19|20)\d{2}\b/g) ?? []))
           const exactMatches = results.filter(result => isExact(result))
           let accepted = exactMatches[0]
           if (exactMatches.length > 1 && wantedYears.size) {
@@ -252,10 +269,27 @@ async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof 
           return accepted
         }
         const searchMovie = async () => {
-          // Exact match only: franchise-prefix matching could grab a different film
+          // Exact match only, modulo TMDB's trailing "The Movie" suffix:
+          // franchise-prefix matching could grab a different film. TMDB lists
+          // an unrelated film literally titled "A Silent Voice" (2017)
+          // alongside the anime "A Silent Voice: The Movie", so among
+          // title-matching candidates prefer the AniList release year, then
+          // TMDB popularity/votes (the real film vs an obscure namesake).
           const data = await tmdbFetchJson<TmdbSearchResponse>(`/search/movie?query=${encodeURIComponent(title)}&include_adult=false`, _fetch)
           const results = data?.results ?? []
-          const accepted = results.find(result => isExact(result))
+          const isMovieMatch = (result: TmdbSearchResult) =>
+            [result.title, result.original_title].some(name => {
+              if (!name) return false
+              const normalized = normalizeTitle(name)
+              return !!normalized && (wanted.has(normalized) || wanted.has(stripMovieSuffix(normalized)) || wantedLoose.has(normalized))
+            })
+          let pool = results.filter(isMovieMatch)
+          if (wantedYears.size) {
+            const byYear = pool.filter(result => result.release_date && wantedYears.has(result.release_date.slice(0, 4)))
+            if (byYear.length) pool = byYear
+          }
+          pool.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0) || (b.vote_count ?? 0) - (a.vote_count ?? 0))
+          const accepted = pool[0]
           tmdbLog('movie title search', title, 'results:', results.length, 'accepted:', accepted?.id ?? null)
           return accepted
         }
@@ -278,7 +312,7 @@ async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof 
   return null
 }
 
-async function resolveTmdbId (anilistId: number, mapping: Mappings | undefined | null, titles: string[] | undefined, _fetch: typeof fetch, format?: string | null): Promise<{ tmdbId: number | null, source: TmdbDebugInfo['source'] }> {
+async function resolveTmdbId (anilistId: number, mapping: Mappings | undefined | null, titles: string[] | undefined, _fetch: typeof fetch, format?: string | null, year?: number | null): Promise<{ tmdbId: number | null, source: TmdbDebugInfo['source'] }> {
   const directId = parseTmdbId(mapping?.themoviedb_id)
   if (directId) {
     tmdbLog('tmdbId from mappings.themoviedb_id', { anilistId, tmdbId: directId })
@@ -299,7 +333,7 @@ async function resolveTmdbId (anilistId: number, mapping: Mappings | undefined |
     return { tmdbId: fromImdbId, source: 'imdb-find' }
   }
 
-  const fromSearchId = await searchTmdbByTitles(titles, _fetch, format)
+  const fromSearchId = await searchTmdbByTitles(titles, _fetch, format, year)
   if (fromSearchId) {
     tmdbLog('tmdbId from exact title search', { anilistId, tmdbId: fromSearchId })
     return { tmdbId: fromSearchId, source: 'title-search' }
@@ -434,13 +468,13 @@ const mediaArtworkCache = new Map<number, Promise<MediaArtwork>>()
 // from Fanart.tv; backdrop prefers TMDB, then AniZip.
 // Resolves with nulls (never rejects) when nothing is available so components
 // can fall back to AniList artwork / text.
-export function fetchMediaArtwork (anilistId: number, titles?: string[], format?: string | null, _fetch: typeof fetch = fetch) {
+export function fetchMediaArtwork (anilistId: number, titles?: string[], format?: string | null, year?: number | null, _fetch: typeof fetch = fetch) {
   const cached = mediaArtworkCache.get(anilistId)
   if (cached) return cached
 
   const request = (async (): Promise<MediaArtwork> => {
     const mapping = await mappings(anilistId, _fetch)
-    const resolved = await resolveTmdbId(anilistId, mapping ?? undefined, titles, _fetch, format)
+    const resolved = await resolveTmdbId(anilistId, mapping ?? undefined, titles, _fetch, format, year)
     const tmdbId = resolved.tmdbId
 
     let logoUrl: string | null = null
@@ -534,7 +568,8 @@ export async function enrichEpisodesWithTmdb (
   anilistId: number,
   _fetch: typeof fetch = fetch,
   titles?: string[],
-  format?: string | null
+  format?: string | null,
+  year?: number | null
 ): Promise<EpisodesResponse | null> {
   const hasApiKey = !!getTmdbApiKey()
   tmdbLog('enrich start', { anilistId, hasApiKey })
@@ -571,7 +606,7 @@ export async function enrichEpisodesWithTmdb (
     }
 
     tmdbLog('mappings step', { anilistId, mappings: mapping ?? null })
-    const resolved = await resolveTmdbId(anilistId, mapping, titles, _fetch, format)
+    const resolved = await resolveTmdbId(anilistId, mapping, titles, _fetch, format, year)
     dbg.tmdbId = resolved.tmdbId
     dbg.source = resolved.source
     const tmdbId = resolved.tmdbId
