@@ -368,8 +368,8 @@ export interface MediaArtwork {
 
 const mediaArtworkCache = new Map<number, Promise<MediaArtwork>>()
 
-// Artwork for lightweight surfaces (home banner, hover preview): logo prefers
-// Fanart.tv, then TMDB, then AniZip; backdrop prefers TMDB, then AniZip.
+// Artwork for lightweight surfaces (home banner, hover preview): logo only
+// from Fanart.tv; backdrop prefers TMDB, then AniZip.
 // Resolves with nulls (never rejects) when nothing is available so components
 // can fall back to AniList artwork / text.
 export function fetchMediaArtwork (anilistId: number, titles?: string[], _fetch: typeof fetch = fetch) {
@@ -386,17 +386,15 @@ export function fetchMediaArtwork (anilistId: number, titles?: string[], _fetch:
     if (tmdbId) {
       const tmdbArtwork = await fetchTmdbArtworkById(tmdbId, _fetch)
       backdropUrl = tmdbArtwork.backdropUrl
-      logoUrl = tmdbArtwork.logoUrl
-      // Fanart.tv logo overrides the TMDB logo; TV lookups need the TVDB id
-      // (AniZip mapping shortcut, else TMDB external_ids), movies use TMDB id.
+      // Logos come only from Fanart.tv (no TMDB/AniZip logo fallbacks); TV
+      // lookups need the TVDB id (AniZip mapping shortcut, else TMDB
+      // external_ids), movies use the TMDB id.
       const tvdbId = parseTmdbId(mapping?.thetvdb_id) ?? (tmdbArtwork.kind === 'tv' ? await fetchTmdbTvdbId(tmdbId, _fetch) : null)
-      const fanartLogo = await fetchFanartLogoUrl(tmdbId, tvdbId, tmdbArtwork.kind, _fetch)
-      if (fanartLogo) logoUrl = fanartLogo
+      logoUrl = await fetchFanartLogoUrl(tmdbId, tvdbId, tmdbArtwork.kind, _fetch)
     }
-    if (!logoUrl || !backdropUrl) {
+    if (!backdropUrl) {
       const aniZipImages = await fetchAniZipTmdbImages(anilistId, _fetch)
-      logoUrl ??= pickLogoUrl(aniZipImages?.logos)
-      backdropUrl ??= pickBackdropUrl(aniZipImages?.backdrops)
+      backdropUrl = pickBackdropUrl(aniZipImages?.backdrops)
     }
     tmdbLog('media artwork', { anilistId, tmdbId, logo: !!logoUrl, backdrop: !!backdropUrl })
     return { tmdbId, logoUrl, backdropUrl }
@@ -518,11 +516,6 @@ export async function enrichEpisodesWithTmdb (
       dbg.error = tmdbError
         ? `${tmdbError}; could not resolve TMDB id from mappings/images/imdb/search`
         : 'could not resolve TMDB id from mappings/images/imdb/search'
-      // Still surface a series logo from the AniZip TMDB-images endpoint when possible
-      const aniZipImages = await fetchAniZipTmdbImages(anilistId, _fetch)
-      const fallbackLogo = pickLogoUrl(aniZipImages?.logos)
-      dbg.logoCount = aniZipImages?.logos?.length ?? 0
-      if (fallbackLogo) episodesRes.logoUrl = fallbackLogo
       tmdbWarn('could not resolve TMDB id, keeping anizip data', { anilistId, mappings: mapping ?? null })
       return episodesRes
     }
@@ -543,23 +536,20 @@ export async function enrichEpisodesWithTmdb (
     dbg.seasonsFetched = fetchSeasons
     tmdbLog('season plan', { anilistId, tmdbId, aniZipSeasons: explicitSeasons, tmdbSeasons: tmdbSeasonNumbers, fetching: fetchSeasons })
 
-    const [logoResult, seasonResponses] = await Promise.all([
-      fetchTmdbLogoResult(tmdbId, _fetch),
+    const [tmdbArtwork, seasonResponses] = await Promise.all([
+      fetchTmdbArtworkById(tmdbId, _fetch),
       Promise.all(fetchSeasons.map(seasonNumber => fetchTmdbSeason(tmdbId, seasonNumber, _fetch)))
     ])
 
-    let logoUrl = logoResult.url
-    dbg.logoCount = logoResult.count
-    if (!logoUrl) {
-      const aniZipImages = await fetchAniZipTmdbImages(anilistId, _fetch)
-      logoUrl = pickLogoUrl(aniZipImages?.logos)
-      dbg.logoCount = aniZipImages?.logos?.length ?? 0
-      tmdbLog('logo fallback via anizip images', { anilistId, tmdbId, found: !!logoUrl, logos: aniZipImages?.logos?.length ?? 0 })
-    }
-    if (logoUrl) {
-      episodesRes.logoUrl = logoUrl
+    // Series logos come only from Fanart.tv (no TMDB/AniZip logo fallbacks);
+    // the TMDB images probe above establishes tv/movie kind and logo counts.
+    dbg.logoCount = tmdbArtwork.logoCount
+    const tvdbId = parseTmdbId(mapping?.thetvdb_id) ?? (tmdbArtwork.kind === 'tv' ? await fetchTmdbTvdbId(tmdbId, _fetch) : null)
+    const fanartLogo = await fetchFanartLogoUrl(tmdbId, tvdbId, tmdbArtwork.kind, _fetch)
+    if (fanartLogo) {
+      episodesRes.logoUrl = fanartLogo
     } else {
-      tmdbLog('no logo found, keeping text title', { anilistId, tmdbId })
+      tmdbLog('no fanart logo, keeping text title', { anilistId, tmdbId })
     }
 
     const seasons: Record<string, TmdbEpisode[]> = {}

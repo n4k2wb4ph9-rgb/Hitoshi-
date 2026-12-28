@@ -4,7 +4,6 @@
   import '@xyflow/svelte/dist/style.css'
 
   import type { Media } from '#lib/modules/anilist'
-  import type { ImagesResponse } from '#lib/modules/anizip/types'
   import type { SingleEpisode } from '#lib/modules/extensions'
   import type { PageData } from './$types'
 
@@ -32,12 +31,10 @@
     title as getTitle
   } from '#lib/modules/anilist'
   import { minutes as trailerMinutesStore } from '#lib/modules/anilist/trailer'
-  import { episodesCached } from '#lib/modules/anizip'
   import { authAggregator, fav, list, of as ofProgress, progress as progressStoreFn } from '#lib/modules/auth'
   import { makeEpisodeList } from '#lib/modules/extensions'
   import native from '#lib/modules/native'
   import { settings, SUPPORTS } from '#lib/modules/settings'
-  import { buildTmdbImageUrl } from '#lib/modules/tmdb'
   import { liveAnimeProgress } from '#lib/modules/watchProgress'
   import { since } from '#lib/utils'
   import { goto } from '$app/navigation'
@@ -53,9 +50,7 @@
 
   // Reset per-media transient UI state when navigating between anime entries
   let lastMediaId = 0
-  let tmdbImages: ImagesResponse | null = null
   let loaderLogoFailed = false
-  let pageLogoFailed = false
   let posterFailed = false
   let coverDialogOpen = false
   let trailerDialogOpen = false
@@ -96,21 +91,10 @@
     recommendations: 'Recommendations'
   }
 
-  async function loadTmdbImages (id: number) {
-    try {
-      const res = await episodesCached(id)
-      if (id === lastMediaId) tmdbImages = res
-    } catch {
-      if (id === lastMediaId) tmdbImages = null
-    }
-  }
-
   function resetForMedia (id: number) {
     if (id === lastMediaId) return
     lastMediaId = id
-    tmdbImages = null
     loaderLogoFailed = false
-    pageLogoFailed = false
     posterFailed = false
     quickActionsOpen = false
     moreSheetOpen = false
@@ -119,7 +103,6 @@
     featurePanel = null
     closeEpisodeMenu()
     closeTrailerMenu()
-    loadTmdbImages(id)
     if (scrollEl) scrollEl.scrollTop = 0
     topbarVisible = false
     tick().then(() => {
@@ -130,24 +113,13 @@
 
   $: resetForMedia(mediaId)
 
-  // Logo selection: loader-enriched TMDB logo (full URL from eps.logoUrl) first,
-  // then page-local AniZip images fallback (file_path may be a bare TMDB path)
-  $: loaderLogoUrl = !loaderLogoFailed ? (eps?.logoUrl ?? '') : ''
-  $: pageLogoUrl = (() => {
-    if (pageLogoFailed || !tmdbImages?.logos?.length) return ''
-    const sorted = [...tmdbImages.logos].sort((a, b) => (b.vote_average ?? 0) - (a.vote_average ?? 0))
-    const filePath = sorted.find(l => l.iso_639_1 === 'en')?.file_path ??
-      sorted.find(l => l.iso_639_1 == null)?.file_path ??
-      sorted[0]?.file_path ??
-      ''
-    return buildTmdbImageUrl(filePath) ?? ''
-  })()
-
-  $: logoUrl = loaderLogoUrl || pageLogoUrl
+  // Logo selection: only the Fanart.tv logo attached by the loader
+  // (eps.logoUrl); the text title renders when a title has no Fanart logo
+  // or the image fails to load.
+  $: logoUrl = !loaderLogoFailed ? (eps?.logoUrl ?? '') : ''
 
   function handleLogoError () {
-    if (eps?.logoUrl && logoUrl === eps.logoUrl) loaderLogoFailed = true
-    else pageLogoFailed = true
+    loaderLogoFailed = true
   }
 
   $: posterUrl = !posterFailed ? (cover(media) ?? '') : ''
