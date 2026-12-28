@@ -122,6 +122,16 @@ export function makeEpisodeList (media: Media, episodesRes?: EpisodesResponse | 
       if (byDate) return byDate
     }
 
+    // AniZip-less synthesized entries have no airdate/season info; fall back to
+    // AniList's per-episode air schedule (UTC date, or next day for late-night
+    // JST slots) so multi-season titles still match TMDB stills/titles.
+    const scheduleDate = alSchedule[episode]
+    if (scheduleDate) {
+      const bySchedule = tmdbByAirDate.get(scheduleDate.toISOString().slice(0, 10)) ??
+        tmdbByAirDate.get(new Date(scheduleDate.getTime() + 86_400_000).toISOString().slice(0, 10))
+      if (bySchedule) return bySchedule
+    }
+
     if (tmdbSeasonKeys.length === 1) {
       const onlySeason = tmdbSeasonKeys[0]
       if (episodeNumber != null) {

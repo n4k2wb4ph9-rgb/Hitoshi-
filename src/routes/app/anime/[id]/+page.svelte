@@ -325,20 +325,6 @@
     const sourceName = media.source ? SOURCE_MAP[media.source] : ''
     if (sourceName) rows.push({ label: 'Source', value: sourceName })
     if (regionLabel) rows.push({ label: 'Region of Origin', value: regionLabel })
-    const artworkDebug = eps?.tmdbDebug
-    if (artworkDebug) {
-      const artworkParts = [
-        `tmdbKey: ${artworkDebug.hasApiKey ? 'yes' : 'NO'}`,
-        `fanartKey: ${artworkDebug.fanartKey ? 'yes' : 'NO'}`
-      ]
-      if (artworkDebug.fanartError) artworkParts.push(`fanart: ${artworkDebug.fanartError}`)
-      if (artworkDebug.aniZipOk === false) artworkParts.push('AniZip returned no data')
-      if (artworkDebug.error) artworkParts.push(artworkDebug.error)
-      artworkParts.push(artworkDebug.tmdbId ? `tmdbId: ${artworkDebug.tmdbId} (${artworkDebug.source})` : 'tmdbId: NONE')
-      artworkParts.push(`tvdbId: ${artworkDebug.tvdbId ?? 'NONE'}`)
-      artworkParts.push(`logo: ${logoUrl ? 'yes' : 'no'}`)
-      rows.push({ label: 'Artwork status', value: artworkParts.join(' · ') })
-    }
     return rows
   })()
 
@@ -1224,11 +1210,15 @@
       ontouchend={onSheetTouchEnd}
       ontouchcancel={onSheetTouchEnd}
     >
-      <h2 class='ad-sheet-title' id='ad-sheet-title'>{displayTitle}</h2>
-      {#if secondaryTitle && secondaryTitle !== displayTitle}
-        <p class='ad-sheet-subtitle'>{secondaryTitle}</p>
-      {:else if shortFormat}
-        <p class='ad-sheet-subtitle'>{shortFormat}</p>
+      {#if logoUrl}
+        <img class='ad-sheet-logo-img' id='ad-sheet-title' src={logoUrl} alt={displayTitle} onerror={handleLogoError} />
+      {:else}
+        <h2 class='ad-sheet-title' id='ad-sheet-title'>{displayTitle}</h2>
+        {#if secondaryTitle && secondaryTitle !== displayTitle}
+          <p class='ad-sheet-subtitle'>{secondaryTitle}</p>
+        {:else if shortFormat}
+          <p class='ad-sheet-subtitle'>{shortFormat}</p>
+        {/if}
       {/if}
       <button type='button' class='ad-sheet-close-btn' aria-label='Close' onclick={closeMoreSheet}>
         <svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>
@@ -1707,8 +1697,8 @@
   }
 
   .ad-topbar-logo-img {
-    max-width: 140px;
-    max-height: 26px;
+    max-width: 180px;
+    max-height: 36px;
     width: auto;
     height: auto;
     object-fit: contain;
@@ -1849,13 +1839,13 @@
     align-items: center;
     justify-content: center;
     margin: 0 auto;
-    max-width: 285px;
+    max-width: 340px;
     width: 100%;
   }
 
   .ad-hero-logo-img {
-    max-width: 285px;
-    max-height: 60px;
+    max-width: 340px;
+    max-height: 92px;
     width: auto;
     height: auto;
     object-fit: contain;
@@ -2798,6 +2788,15 @@
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 100%;
+  }
+
+  .ad-sheet-logo-img {
+    display: block;
+    max-width: 100%;
+    max-height: 44px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
   }
 
   .ad-sheet-close-btn {
