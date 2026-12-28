@@ -9,6 +9,7 @@
   import { desc, duration, format, season, title, type Media } from '#lib/modules/anilist'
   import { list, of } from '#lib/modules/auth'
   import { settings, SUPPORTS } from '#lib/modules/settings'
+  import { fetchMediaArtwork } from '#lib/modules/tmdb'
   import { cn, type TraceAnime } from '#lib/utils'
 
   export let media: Media
@@ -26,6 +27,9 @@
   $: status = list(media)
   $: ofStore = of(media)
   $: spoiler = $settings.hideSpoilers && ['CURRENT', 'PLANNING'].includes($status!)
+  $: mediaTitles = [media.title?.english, media.title?.userPreferred, media.title?.romaji, media.title?.native, ...(media.synonyms ?? [])]
+    .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+  $: artworkPromise = fetchMediaArtwork(media.id, mediaTitles)
 </script>
 
 <div class={cn('!absolute w-[17.5rem] h-80 left-1/2 right-1/2 top-0 bottom-0 m-auto bg-muted z-30 rounded cursor-pointer absolute-container', className)}>
@@ -48,7 +52,17 @@
   </div>
   <div class='w-full px-4 bg-muted relative z-10'>
     <div class='text-lg font-bold truncate inline-block w-full text-foreground pt-2' title={title(media)}>
-      {title(media)}
+      {#await artworkPromise}
+        {title(media)}
+      {:then artwork}
+        {#if artwork.logoUrl}
+          <Load src={artwork.logoUrl} alt={title(media)} class='inline-block h-7 w-auto max-w-full object-contain' />
+        {:else}
+          {title(media)}
+        {/if}
+      {:catch}
+        {title(media)}
+      {/await}
     </div>
     <div class='flex flex-row'>
       <PlayButton {media} class='grow' />
