@@ -54,6 +54,7 @@ export interface TmdbSearchResult {
   original_name?: string
   title?: string
   original_title?: string
+  first_air_date?: string
 }
 
 export interface TmdbSearchResponse {
@@ -236,8 +237,16 @@ async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof 
             return normalized.length >= 3 && [...wanted].some(w => w.startsWith(normalized) || normalized.startsWith(w))
           })
         // Exact title first; then franchise prefix (e.g. AniList "Clannad: After Story" -> TMDB series "Clannad",
-        // whose season 2 is After Story — airdate/season matching downstream picks the right season)
-        let accepted = results.find(isExact) ?? results.slice(0, 5).find(isFranchise)
+        // whose season 2 is After Story — airdate/season matching downstream picks the right season).
+        // When several exact matches exist (e.g. Ranma1/2 1989 vs 2024), prefer the one whose
+        // first air year appears in the AniList titles.
+        const wantedYears = new Set(titles.flatMap(t => t.match(/\b(?:19|20)\d{2}\b/g) ?? []))
+        const exactMatches = results.filter(isExact)
+        let accepted = exactMatches[0]
+        if (exactMatches.length > 1 && wantedYears.size) {
+          accepted = exactMatches.find(result => result.first_air_date && wantedYears.has(result.first_air_date.slice(0, 4))) ?? accepted
+        }
+        accepted ??= results.slice(0, 5).find(isFranchise)
         tmdbLog('tv title search', title, 'results:', results.length, 'accepted:', accepted?.id ?? null)
         if (!accepted) {
           // Movies never appear in TV search results — fall back to movie search
