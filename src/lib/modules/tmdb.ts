@@ -1,6 +1,7 @@
 import Debug from 'debug'
 
 import { mappings } from './anizip'
+import { fetchFanartLogoUrl } from './fanart'
 
 import type { EpisodesResponse, ImagesResponse, Mappings, TmdbDebugInfo, TmdbEpisode } from './anizip/types'
 
@@ -50,7 +51,7 @@ export interface TmdbSearchResponse {
 }
 
 const seasonCache = new Map<string, Promise<TmdbSeasonResponse | null>>()
-const logoCache = new Map<string, Promise<{ url: string | null, count: number }>>()
+const tmdbArtworkCache = new Map<string, Promise<TmdbArtworkResult>>()
 const findCache = new Map<string, Promise<number | null>>()
 const tvSeasonsCache = new Map<string, Promise<number[]>>()
 const aniZipImagesCache = new Map<number, Promise<ImagesResponse | null>>()
@@ -288,28 +289,93 @@ function pickLogoUrl (logos: Array<{ file_path?: string, iso_639_1?: string | nu
   return buildTmdbImageUrl(logo?.file_path) ?? null
 }
 
-function fetchTmdbLogoResult (tmdbId: number, _fetch: typeof fetch) {
-  const cached = logoCache.get(String(tmdbId))
+function pickBackdropUrl (images: Array<{ file_path?: string, iso_639_1?: string | null, vote_average?: number }> | undefined) {
+  const valid = (images ?? []).filter(image => image?.file_path)
+  if (!valid.length) return null
+  const byVote = (a: { vote_average?: number }, b: { vote_average?: number }) => (b.vote_average ?? 0) - (a.vote_average ?? 0)
+  const english = valid.filter(image => image.iso_639_1 === 'en')
+  const neutral = valid.filter(image => !image.iso_639_1)
+  const pool = english.length ? english : (neutral.length ? neutral : valid)
+  return buildTmdbImageUrl([...pool].sort(byVote)[0]?.file_path, 'w1280') ?? null
+}
+
+interface TmdbArtworkResult {
+  logoUrl: string | null
+  logoCount: number
+  backdropUrl: string | null
+}
+
+function fetchTmdbArtworkById (tmdbId: number, _fetch: typeof fetch) {
+  const cached = tmdbArtworkCache.get(String(tmdbId))
   if (cached) return cached
 
-  const request = (async () => {
+  const request = (async (): Promise<TmdbArtworkResult> => {
     let data = await tmdbFetchJson<TmdbImagesResponse>(`/tv/${tmdbId}/images?include_image_language=en,null`, _fetch)
-    // Movie IDs 404 on /tv — fall back to the movie images endpoint for the logo
+    // Movie IDs 404 on /tv — fall back to the movie images endpoint
     data ??= await tmdbFetchJson<TmdbImagesResponse>(`/movie/${tmdbId}/images?include_image_language=en,null`, _fetch)
     const logos = (data?.logos ?? []).filter(logo => logo?.file_path)
-    tmdbLog('logos', { tmdbId, count: logos.length })
+    const backdropUrl = pickBackdropUrl(data?.backdrops)
+    tmdbLog('tmdb artwork', { tmdbId, logos: logos.length, backdrop: !!backdropUrl })
     if (!logos.length) tmdbLog('no logos returned by tmdb images', { tmdbId })
-    return { url: pickLogoUrl(logos), count: logos.length }
+    return { logoUrl: pickLogoUrl(logos), logoCount: logos.length, backdropUrl }
   })().then(result => {
-    if (!result.count) logoCache.delete(String(tmdbId))
+    if (!result.logoCount && !result.backdropUrl) tmdbArtworkCache.delete(String(tmdbId))
     return result
   })
-  logoCache.set(String(tmdbId), request)
+  tmdbArtworkCache.set(String(tmdbId), request)
   return request
+}
+
+function fetchTmdbLogoResult (tmdbId: number, _fetch: typeof fetch) {
+  return fetchTmdbArtworkById(tmdbId, _fetch).then(result => ({ url: result.logoUrl, count: result.logoCount }))
 }
 
 export function fetchTmdbLogoUrl (tmdbId: number, _fetch: typeof fetch = fetch) {
   return fetchTmdbLogoResult(tmdbId, _fetch).then(result => result.url)
+}
+
+export interface MediaArtwork {
+  tmdbId: number | null
+  logoUrl: string | null
+  backdropUrl: string | null
+}
+
+const mediaArtworkCache = new Map<number, Promise<MediaArtwork>>()
+
+// Artwork for lightweight surfaces (home banner, hover preview): logo prefers
+// Fanart.tv, then TMDB, then AniZip; backdrop prefers TMDB, then AniZip.
+// Resolves with nulls (never rejects) when nothing is available so components
+// can fall back to AniList artwork / text.
+export function fetchMediaArtwork (anilistId: number, titles?: string[], _fetch: typeof fetch = fetch) {
+  const cached = mediaArtworkCache.get(anilistId)
+  if (cached) return cached
+
+  const request = (async (): Promise<MediaArtwork> => {
+    const mapping = await mappings(anilistId, _fetch)
+    const resolved = await resolveTmdbId(anilistId, mapping ?? undefined, titles, _fetch)
+    const tmdbId = resolved.tmdbId
+
+    let logoUrl: string | null = null
+    let backdropUrl: string | null = null
+    if (tmdbId) {
+      logoUrl = await fetchFanartLogoUrl(tmdbId, _fetch)
+      const tmdbArtwork = await fetchTmdbArtworkById(tmdbId, _fetch)
+      logoUrl ??= tmdbArtwork.logoUrl
+      backdropUrl = tmdbArtwork.backdropUrl
+    }
+    if (!logoUrl || !backdropUrl) {
+      const aniZipImages = await fetchAniZipTmdbImages(anilistId, _fetch)
+      logoUrl ??= pickLogoUrl(aniZipImages?.logos)
+      backdropUrl ??= pickBackdropUrl(aniZipImages?.backdrops)
+    }
+    tmdbLog('media artwork', { anilistId, tmdbId, logo: !!logoUrl, backdrop: !!backdropUrl })
+    return { tmdbId, logoUrl, backdropUrl }
+  })().then(result => {
+    if (!result.logoUrl && !result.backdropUrl) mediaArtworkCache.delete(anilistId)
+    return result
+  })
+  mediaArtworkCache.set(anilistId, request)
+  return request
 }
 
 export function getTmdbSeasonNumbers (episodesRes: EpisodesResponse | null | undefined) {

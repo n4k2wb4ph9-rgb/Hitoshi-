@@ -8,9 +8,9 @@
   import { bannerSrc } from './banner-image.svelte'
 
   import { client, desc, duration, format, getTextColorForRating, season, status, title, type Media } from '#lib/modules/anilist'
-  import { episodesCached } from '#lib/modules/anizip'
   import { of } from '#lib/modules/auth'
   import { click } from '#lib/modules/navigate'
+  import { fetchMediaArtwork } from '#lib/modules/tmdb'
   import { colors } from '#lib/utils'
   import { goto } from '$app/navigation'
   export let mediaList: Array<Media | null>
@@ -27,6 +27,8 @@
   let currentIndex = 0
   $: current = shuffled[currentIndex]
   $: currentId = current?.id
+  $: currentTitles = [current?.title?.english, current?.title?.userPreferred, current?.title?.romaji, current?.title?.native, ...(current?.synonyms ?? [])]
+    .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
 
   $: ofStore = of(current!)
 
@@ -75,16 +77,17 @@
   <div class='lg:pl-4 pb-2 grid grid-cols-1 lg:grid-cols-2 mt-auto w-full max-h-full' style:--custom={current.coverImage?.color ?? '#fff'} style:--red={r} style:--green={g} style:--blue={b}>
     <div class='w-full flex flex-col items-center text-center lg:items-start lg:text-left justify-end gap-4'>
       <a class='text-foreground font-black text-3xl lg:text-4xl line-clamp-2 w-[900px] max-w-[85%] leading-tight text-balance fade-in hover:text-muted-foreground hover:underline cursor-pointer text-shadow-lg' href='/#/app/anime/{current.id}'>
-        {#await episodesCached(currentId) then metadata}
-          {@const src = metadata?.logos?.sort((a, b) => b.vote_average - a.vote_average).find(i => i.iso_639_1 === 'en' && i.aspect_ratio > 1.2)?.file_path}
-          {#if src}
+        {#await fetchMediaArtwork(currentId, currentTitles)}
+          {title(current)}
+        {:then artwork}
+          {#if artwork.logoUrl}
             <div class='w-full flex justify-center lg:justify-start'>
-              <Load {src} alt={title(current)} class='drop-shadow-lg w-[30rem]' />
+              <Load src={artwork.logoUrl} alt={title(current)} class='drop-shadow-lg w-[30rem]' />
             </div>
           {:else}
             {title(current)}
           {/if}
-        {:catch error}
+        {:catch}
           {title(current)}
         {/await}
       </a>

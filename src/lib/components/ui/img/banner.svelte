@@ -4,7 +4,7 @@
   import type { HTMLAttributes } from 'svelte/elements'
 
   import { banner, cover, title, type Media } from '#lib/modules/anilist'
-  import { episodesCached } from '#lib/modules/anizip'
+  import { fetchMediaArtwork } from '#lib/modules/tmdb'
   import { breakpoints } from '#lib/utils'
 
   export let media: Media
@@ -29,19 +29,24 @@
   }
 
   $: id = media.id
+
+  $: titles = [media.title?.english, media.title?.userPreferred, media.title?.romaji, media.title?.native, ...(media.synonyms ?? [])]
+    .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+
 </script>
 
-{#if $breakpoints.md}
-  {#await episodesCached(id) then metadata}
-    {@const banner = metadata?.backdrops?.sort((a, b) => b.vote_average - a.vote_average).find(i => i.iso_639_1 == null && i.aspect_ratio > 1.2)?.file_path}
-    {@const cover = metadata?.posters?.sort((a, b) => b.vote_average - a.vote_average).find(i => i.iso_639_1 == null && i.aspect_ratio > 1.2)?.file_path}
-    {@const fallback = banner || cover}
-    {#if fallback}
-      <Load src={fallback} alt={title(media)} class={className} />
-    {:else if src}
-      <Load {src} alt={title(media)} class={className} on:load={verifyThumbnail} />
-    {/if}
-  {/await}
-{:else if src}
-  <Load {src} alt={title(media)} class={className} on:load={verifyThumbnail} />
-{/if}
+{#await fetchMediaArtwork(id, titles)}
+  {#if src}
+    <Load {src} alt={title(media)} class={className} on:load={verifyThumbnail} />
+  {/if}
+{:then artwork}
+  {#if artwork.backdropUrl}
+    <Load src={artwork.backdropUrl} alt={title(media)} class={className} />
+  {:else if src}
+    <Load {src} alt={title(media)} class={className} on:load={verifyThumbnail} />
+  {/if}
+{:catch}
+  {#if src}
+    <Load {src} alt={title(media)} class={className} on:load={verifyThumbnail} />
+  {/if}
+{/await}
