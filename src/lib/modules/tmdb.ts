@@ -49,27 +49,13 @@ const findCache = new Map<string, Promise<number | null>>()
 const tvSeasonsCache = new Map<string, Promise<number[]>>()
 const aniZipImagesCache = new Map<number, Promise<ImagesResponse | null>>()
 
-function tmdbDebugFromUrl () {
-  try {
-    // Hash-routed SPA: the param may sit in location.search (before #) or inside the hash route
-    return `${location.search} ${location.hash}`.includes('tmdb_debug=1')
-  } catch {
-    return false
-  }
-}
-
 function tmdbDebugEnabled () {
   if (import.meta.env.DEV) return true
-  if (tmdbDebugFromUrl()) return true
   try {
     return localStorage.getItem('tmdb:debug') === '1'
   } catch {
     return false
   }
-}
-
-export function isTmdbDebugEnabled () {
-  return tmdbDebugEnabled()
 }
 
 function tmdbLog (...args: unknown[]) {
@@ -81,7 +67,13 @@ function tmdbWarn (...args: unknown[]) {
 }
 
 export function getTmdbApiKey () {
-  return import.meta.env.VITE_TMDB_API_KEY?.trim() || undefined
+  const raw = import.meta.env.VITE_TMDB_API_KEY?.trim().replace(/^["']+|["']+$/g, '')
+  return raw || undefined
+}
+
+function isBearerToken (key: string) {
+  // TMDB v4 read access tokens are long JWTs (eyJ... with dots); v3 keys are 32-char hex
+  return key.startsWith('eyJ') || (key.includes('.') && key.length > 80)
 }
 
 export function buildTmdbImageUrl (filePath: string | null | undefined, size = 'w500') {
@@ -94,9 +86,14 @@ async function tmdbFetchJson<T> (path: string, _fetch: typeof fetch) {
   const apiKey = getTmdbApiKey()
   if (!apiKey) return null
   const separator = path.includes('?') ? '&' : '?'
-  const url = `https://api.themoviedb.org/3${path}${separator}api_key=${encodeURIComponent(apiKey)}`
+  const useBearer = isBearerToken(apiKey)
+  const url = useBearer
+    ? `https://api.themoviedb.org/3${path}`
+    : `https://api.themoviedb.org/3${path}${separator}api_key=${encodeURIComponent(apiKey)}`
   try {
-    const res = await _fetch(url)
+    const res = useBearer
+      ? await _fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } })
+      : await _fetch(url)
     if (!res.ok) {
       tmdbLog('request failed', res.status, path)
       return null

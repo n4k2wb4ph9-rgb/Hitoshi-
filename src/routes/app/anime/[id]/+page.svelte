@@ -37,7 +37,6 @@
   import { makeEpisodeList } from '#lib/modules/extensions'
   import native from '#lib/modules/native'
   import { settings, SUPPORTS } from '#lib/modules/settings'
-  import { isTmdbDebugEnabled } from '#lib/modules/tmdb'
   import { liveAnimeProgress } from '#lib/modules/watchProgress'
   import { since } from '#lib/utils'
   import { goto } from '$app/navigation'
@@ -54,7 +53,6 @@
   // Reset per-media transient UI state when navigating between anime entries
   let lastMediaId = 0
   let tmdbImages: ImagesResponse | null = null
-  let showTmdbDebug = false
   let logoFailed = false
   let posterFailed = false
   let coverDialogOpen = false
@@ -715,7 +713,6 @@
   }
 
   onMount(() => {
-    showTmdbDebug = isTmdbDebugEnabled()
     syncMoreVisibility()
     updateTopbar()
     window.addEventListener('resize', handleResize)
@@ -786,11 +783,6 @@
               <h1 class='ad-hero-title-text'>{displayTitle}</h1>
             {/if}
           </div>
-          {#if showTmdbDebug}
-            <div class='ad-tmdb-debug'>
-              tmdb | key: {eps?.tmdbDebug?.hasApiKey ? 'yes' : 'no'} | anilist: {mediaId} | tmdbId: {eps?.tmdbDebug?.tmdbId ?? 'NONE'} ({eps?.tmdbDebug?.source ?? 'NONE'}) | seasons: {(eps?.tmdbDebug?.seasonsFetched ?? []).join(',') || '-'} | matched: {eps?.tmdbDebug?.episodesMatched ?? 0}/{eps?.tmdbDebug?.episodesTotal ?? 0} | logos: {eps?.tmdbDebug?.logoCount ?? 0}{#if eps?.tmdbDebug?.error} | error: {eps.tmdbDebug.error}{/if}{#if $info?.error} | AniList: {$info.error.message}{/if}
-            </div>
-          {/if}
         </div>
       </section>
 
@@ -1889,22 +1881,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
-  }
-
-  .ad-tmdb-debug {
-    margin-top: 10px;
-    padding: 6px 10px;
-    border-radius: 6px;
-    background: rgba(0, 0, 0, 0.72);
-    color: #fbbf24;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 11px;
-    line-height: 16px;
-    text-align: center;
-    max-width: 100%;
-    overflow-x: auto;
-    white-space: nowrap;
-    pointer-events: none;
   }
 
   /* Below-the-hero content */
