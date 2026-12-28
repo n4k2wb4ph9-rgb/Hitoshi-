@@ -77,7 +77,7 @@
   <div class='lg:pl-4 pb-2 grid grid-cols-1 lg:grid-cols-2 mt-auto w-full max-h-full' style:--custom={current.coverImage?.color ?? '#fff'} style:--red={r} style:--green={g} style:--blue={b}>
     <div class='w-full flex flex-col items-center text-center lg:items-start lg:text-left justify-end gap-4'>
       <a class='text-foreground font-black text-3xl lg:text-4xl line-clamp-2 w-[900px] max-w-[85%] leading-tight text-balance fade-in hover:text-muted-foreground hover:underline cursor-pointer text-shadow-lg' href='/#/app/anime/{current.id}'>
-        {#await fetchMediaArtwork(currentId, currentTitles)}
+        {#await fetchMediaArtwork(currentId, currentTitles, current?.format)}
           {title(current)}
         {:then artwork}
           {#if artwork.logoUrl}
