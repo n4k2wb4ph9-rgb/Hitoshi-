@@ -22,6 +22,9 @@ export interface Mappings {
 
 export interface TmdbDebugInfo {
   hasApiKey: boolean
+  fanartKey?: boolean
+  fanartError?: string
+  tvdbId?: number | null
   anilistId: number
   tmdbId: number | null
   source: 'mapping' | 'images-endpoint' | 'imdb-find' | 'title-search' | 'NONE'
