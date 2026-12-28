@@ -188,7 +188,7 @@ function normalizeTitle (value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ')
 }
 
-async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof fetch) {
+async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof fetch, format?: string | null) {
   if (!titles?.length || !getTmdbApiKey()) return null
 
   // AniList titles often carry season/year decorations TMDB series names lack
@@ -226,38 +226,44 @@ async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof 
     let cached = findCache.get(cacheKey)
     if (!cached) {
       cached = (async () => {
-        const data = await tmdbFetchJson<TmdbSearchResponse>(`/search/tv?query=${encodeURIComponent(title)}&include_adult=false`, _fetch)
-        const results = data?.results ?? []
         const isExact = (result: TmdbSearchResult) =>
-          [result.name, result.original_name].some(name => name && wanted.has(normalizeTitle(name)))
+          [result.name, result.original_name, result.title, result.original_title].some(name => name && wanted.has(normalizeTitle(name)))
         const isFranchise = (result: TmdbSearchResult) =>
           [result.name, result.original_name].some(name => {
             if (!name) return false
             const normalized = normalizeTitle(name)
             return normalized.length >= 3 && [...wanted].some(w => w.startsWith(normalized) || normalized.startsWith(w))
           })
-        // Exact title first; then franchise prefix (e.g. AniList "Clannad: After Story" -> TMDB series "Clannad",
-        // whose season 2 is After Story — airdate/season matching downstream picks the right season).
-        // When several exact matches exist (e.g. Ranma1/2 1989 vs 2024), prefer the one whose
-        // first air year appears in the AniList titles.
-        const wantedYears = new Set(titles.flatMap(t => t.match(/\b(?:19|20)\d{2}\b/g) ?? []))
-        const exactMatches = results.filter(isExact)
-        let accepted = exactMatches[0]
-        if (exactMatches.length > 1 && wantedYears.size) {
-          accepted = exactMatches.find(result => result.first_air_date && wantedYears.has(result.first_air_date.slice(0, 4))) ?? accepted
+        const searchTv = async () => {
+          const data = await tmdbFetchJson<TmdbSearchResponse>(`/search/tv?query=${encodeURIComponent(title)}&include_adult=false`, _fetch)
+          const results = data?.results ?? []
+          // Exact title first; then franchise prefix (e.g. AniList "Clannad: After Story" -> TMDB series "Clannad",
+          // whose season 2 is After Story — airdate/season matching downstream picks the right season).
+          // When several exact matches exist (e.g. Ranma1/2 1989 vs 2024), prefer the one whose
+          // first air year appears in the AniList titles.
+          const wantedYears = new Set(titles.flatMap(t => t.match(/\b(?:19|20)\d{2}\b/g) ?? []))
+          const exactMatches = results.filter(result => isExact(result))
+          let accepted = exactMatches[0]
+          if (exactMatches.length > 1 && wantedYears.size) {
+            accepted = exactMatches.find(result => result.first_air_date && wantedYears.has(result.first_air_date.slice(0, 4))) ?? accepted
+          }
+          accepted ??= results.slice(0, 5).find(isFranchise)
+          tmdbLog('tv title search', title, 'results:', results.length, 'accepted:', accepted?.id ?? null)
+          return accepted
         }
-        accepted ??= results.slice(0, 5).find(isFranchise)
-        tmdbLog('tv title search', title, 'results:', results.length, 'accepted:', accepted?.id ?? null)
-        if (!accepted) {
-          // Movies never appear in TV search results — fall back to movie search
-          // (exact match only: franchise-prefix matching could grab a different film)
-          const movieData = await tmdbFetchJson<TmdbSearchResponse>(`/search/movie?query=${encodeURIComponent(title)}&include_adult=false`, _fetch)
-          const movieResults = movieData?.results ?? []
-          const isExactMovie = (result: TmdbSearchResult) =>
-            [result.title, result.original_title, result.name, result.original_name].some(name => name && wanted.has(normalizeTitle(name)))
-          accepted = movieResults.find(isExactMovie)
-          tmdbLog('movie title search', title, 'results:', movieResults.length, 'accepted:', accepted?.id ?? null)
+        const searchMovie = async () => {
+          // Exact match only: franchise-prefix matching could grab a different film
+          const data = await tmdbFetchJson<TmdbSearchResponse>(`/search/movie?query=${encodeURIComponent(title)}&include_adult=false`, _fetch)
+          const results = data?.results ?? []
+          const accepted = results.find(result => isExact(result))
+          tmdbLog('movie title search', title, 'results:', results.length, 'accepted:', accepted?.id ?? null)
+          return accepted
         }
+        // AniList format is authoritative when known: movies search movies
+        // first so a same-named TV series can't win the match (and vice versa).
+        const accepted = format === 'MOVIE'
+          ? (await searchMovie()) ?? (await searchTv())
+          : (await searchTv()) ?? (await searchMovie())
         return parseTmdbId(accepted?.id)
       })().then(id => {
         if (!id) findCache.delete(cacheKey)
@@ -272,7 +278,7 @@ async function searchTmdbByTitles (titles: string[] | undefined, _fetch: typeof 
   return null
 }
 
-async function resolveTmdbId (anilistId: number, mapping: Mappings | undefined | null, titles: string[] | undefined, _fetch: typeof fetch): Promise<{ tmdbId: number | null, source: TmdbDebugInfo['source'] }> {
+async function resolveTmdbId (anilistId: number, mapping: Mappings | undefined | null, titles: string[] | undefined, _fetch: typeof fetch, format?: string | null): Promise<{ tmdbId: number | null, source: TmdbDebugInfo['source'] }> {
   const directId = parseTmdbId(mapping?.themoviedb_id)
   if (directId) {
     tmdbLog('tmdbId from mappings.themoviedb_id', { anilistId, tmdbId: directId })
@@ -293,7 +299,7 @@ async function resolveTmdbId (anilistId: number, mapping: Mappings | undefined |
     return { tmdbId: fromImdbId, source: 'imdb-find' }
   }
 
-  const fromSearchId = await searchTmdbByTitles(titles, _fetch)
+  const fromSearchId = await searchTmdbByTitles(titles, _fetch, format)
   if (fromSearchId) {
     tmdbLog('tmdbId from exact title search', { anilistId, tmdbId: fromSearchId })
     return { tmdbId: fromSearchId, source: 'title-search' }
@@ -428,13 +434,13 @@ const mediaArtworkCache = new Map<number, Promise<MediaArtwork>>()
 // from Fanart.tv; backdrop prefers TMDB, then AniZip.
 // Resolves with nulls (never rejects) when nothing is available so components
 // can fall back to AniList artwork / text.
-export function fetchMediaArtwork (anilistId: number, titles?: string[], _fetch: typeof fetch = fetch) {
+export function fetchMediaArtwork (anilistId: number, titles?: string[], format?: string | null, _fetch: typeof fetch = fetch) {
   const cached = mediaArtworkCache.get(anilistId)
   if (cached) return cached
 
   const request = (async (): Promise<MediaArtwork> => {
     const mapping = await mappings(anilistId, _fetch)
-    const resolved = await resolveTmdbId(anilistId, mapping ?? undefined, titles, _fetch)
+    const resolved = await resolveTmdbId(anilistId, mapping ?? undefined, titles, _fetch, format)
     const tmdbId = resolved.tmdbId
 
     let logoUrl: string | null = null
@@ -527,7 +533,8 @@ export async function enrichEpisodesWithTmdb (
   episodesRes: EpisodesResponse | null,
   anilistId: number,
   _fetch: typeof fetch = fetch,
-  titles?: string[]
+  titles?: string[],
+  format?: string | null
 ): Promise<EpisodesResponse | null> {
   const hasApiKey = !!getTmdbApiKey()
   tmdbLog('enrich start', { anilistId, hasApiKey })
@@ -564,7 +571,7 @@ export async function enrichEpisodesWithTmdb (
     }
 
     tmdbLog('mappings step', { anilistId, mappings: mapping ?? null })
-    const resolved = await resolveTmdbId(anilistId, mapping, titles, _fetch)
+    const resolved = await resolveTmdbId(anilistId, mapping, titles, _fetch, format)
     dbg.tmdbId = resolved.tmdbId
     dbg.source = resolved.source
     const tmdbId = resolved.tmdbId
@@ -601,6 +608,7 @@ export async function enrichEpisodesWithTmdb (
     // Series logos come only from Fanart.tv (no TMDB/AniZip logo fallbacks);
     // the TMDB images probe above establishes tv/movie kind and logo counts.
     dbg.logoCount = tmdbArtwork.logoCount
+    dbg.kind = tmdbArtwork.kind
     const tvdbId = parseTmdbId(mapping?.thetvdb_id) ?? (tmdbArtwork.kind === 'tv' ? await fetchTmdbTvdbId(tmdbId, _fetch) : null)
     dbg.tvdbId = tvdbId
     const fanartLogo = await fetchFanartLogoUrl(tmdbId, tvdbId, tmdbArtwork.kind, _fetch)
@@ -622,10 +630,12 @@ export async function enrichEpisodesWithTmdb (
         const runtime = details.runtime && details.runtime > 0 ? details.runtime : undefined
         const first = Object.values(episodesRes.episodes ?? {})[0]
         if (first) {
-          if (stillUrl && !first.stillUrl) first.stillUrl = stillUrl
+          // TMDB backdrop/runtime win over AniZip's movie entry (its poster
+          // image and bogus short length are wrong for films)
+          if (stillUrl) first.stillUrl = stillUrl
           if (details.overview && !first.tmdbOverview) first.tmdbOverview = details.overview
           if (details.title && !first.tmdbTitle) first.tmdbTitle = details.title
-          if (runtime && !first.tmdbRuntime) first.tmdbRuntime = runtime
+          if (runtime) first.tmdbRuntime = runtime
         } else {
           episodesRes.episodes = {
             1: {

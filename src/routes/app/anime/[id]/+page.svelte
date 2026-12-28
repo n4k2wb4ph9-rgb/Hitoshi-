@@ -325,6 +325,20 @@
     const sourceName = media.source ? SOURCE_MAP[media.source] : ''
     if (sourceName) rows.push({ label: 'Source', value: sourceName })
     if (regionLabel) rows.push({ label: 'Region of Origin', value: regionLabel })
+    const artworkDebug = eps?.tmdbDebug
+    if (artworkDebug) {
+      const artworkParts = [
+        `tmdbKey: ${artworkDebug.hasApiKey ? 'yes' : 'NO'}`,
+        `fanartKey: ${artworkDebug.fanartKey ? 'yes' : 'NO'}`
+      ]
+      if (artworkDebug.fanartError) artworkParts.push(`fanart: ${artworkDebug.fanartError}`)
+      if (artworkDebug.aniZipOk === false) artworkParts.push('AniZip returned no data')
+      if (artworkDebug.error) artworkParts.push(artworkDebug.error)
+      artworkParts.push(artworkDebug.tmdbId ? `tmdbId: ${artworkDebug.tmdbId} (${artworkDebug.source})` : 'tmdbId: NONE')
+      artworkParts.push(`kind: ${artworkDebug.kind ?? '?'}`)
+      artworkParts.push(`logo: ${logoUrl ? 'yes' : 'no'}`)
+      rows.push({ label: 'Artwork status', value: artworkParts.join(' · ') })
+    }
     return rows
   })()
 

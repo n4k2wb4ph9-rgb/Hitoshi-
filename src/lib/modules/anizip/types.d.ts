@@ -25,6 +25,7 @@ export interface TmdbDebugInfo {
   fanartKey?: boolean
   fanartError?: string
   tvdbId?: number | null
+  kind?: 'tv' | 'movie' | null
   anilistId: number
   tmdbId: number | null
   source: 'mapping' | 'images-endpoint' | 'imdb-find' | 'title-search' | 'NONE'
