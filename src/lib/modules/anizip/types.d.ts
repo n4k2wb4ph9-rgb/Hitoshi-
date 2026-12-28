@@ -29,6 +29,7 @@ export interface TmdbDebugInfo {
   episodesMatched: number
   episodesTotal: number
   logoCount: number
+  aniZipOk?: boolean
   error?: string
 }
 

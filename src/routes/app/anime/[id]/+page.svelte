@@ -353,6 +353,15 @@
     const sourceName = media.source ? SOURCE_MAP[media.source] : ''
     if (sourceName) rows.push({ label: 'Source', value: sourceName })
     if (regionLabel) rows.push({ label: 'Region of Origin', value: regionLabel })
+    const artworkDebug = eps?.tmdbDebug
+    if (artworkDebug) {
+      const artworkParts = [`key: ${artworkDebug.hasApiKey ? 'yes' : 'NO'}`]
+      if (artworkDebug.aniZipOk === false) artworkParts.push('AniZip returned no data')
+      if (artworkDebug.error) artworkParts.push(artworkDebug.error)
+      artworkParts.push(artworkDebug.tmdbId ? `tmdbId: ${artworkDebug.tmdbId} (${artworkDebug.source})` : 'tmdbId: NONE')
+      artworkParts.push(`logo: ${logoUrl ? 'yes' : 'no'}`)
+      rows.push({ label: 'Artwork status', value: artworkParts.join(' · ') })
+    }
     return rows
   })()
 
