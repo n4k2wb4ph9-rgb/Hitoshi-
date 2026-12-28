@@ -19,7 +19,10 @@ export async function episodesCached (id: number) {
   }
   const data = safefetch<ImagesResponse>(fetch, `https://hayase.ani.zip/v2/images/tmdb?anilist_id=${id}`)
   lastEpisodes = { id, data }
-  return await data
+  const result = await data
+  // Do not keep a failed AniZip response cached for the whole app session
+  if (!result && lastEpisodes.id === id) lastEpisodes = { id: 0, data: null }
+  return result
 }
 
 export async function episodes (id: number, _fetch = fetch) {

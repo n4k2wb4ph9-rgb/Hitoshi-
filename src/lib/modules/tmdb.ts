@@ -55,6 +55,19 @@ const findCache = new Map<string, Promise<number | null>>()
 const tvSeasonsCache = new Map<string, Promise<number[]>>()
 const aniZipImagesCache = new Map<number, Promise<ImagesResponse | null>>()
 
+// Last TMDB HTTP/network failure in the current enrichment run (e.g. "HTTP 401").
+// Folded into TmdbDebugInfo.error so a rejected key or blocked request is visible
+// instead of silently indistinguishable from an empty result. Cleared per enrichment.
+let lastTmdbError: string | null = null
+
+function getLastTmdbError () {
+  return lastTmdbError
+}
+
+function resetLastTmdbError () {
+  lastTmdbError = null
+}
+
 function tmdbDebugEnabled () {
   if (import.meta.env.DEV) return true
   try {
@@ -102,13 +115,17 @@ async function tmdbFetchJson<T> (path: string, _fetch: typeof fetch) {
       ? await _fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } })
       : await _fetch(url)
     if (!res.ok) {
+      lastTmdbError = `HTTP ${res.status}`
       tmdbLog('request failed', res.status, path)
+      tmdbWarn('request failed', res.status, path)
       return null
     }
     const data: T = await res.json()
     return data
   } catch (err) {
+    lastTmdbError = 'network error'
     tmdbLog('request error', path, err)
+    tmdbWarn('request error', path, err)
     return null
   }
 }
@@ -123,6 +140,11 @@ function fetchAniZipTmdbImages (anilistId: number, _fetch: typeof fetch) {
   if (cached) return cached
 
   const request = safefetch<ImagesResponse>(_fetch, `https://hayase.ani.zip/v2/images/tmdb?anilist_id=${anilistId}`)
+    .then(data => {
+      // Never cache a failed AniZip response for the whole app session
+      if (!data) aniZipImagesCache.delete(anilistId)
+      return data
+    })
   aniZipImagesCache.set(anilistId, request)
   return request
 }
@@ -141,7 +163,10 @@ export async function resolveTmdbIdFromMappings (mapping: Mappings | undefined |
     const data = await tmdbFetchJson<TmdbFindResponse>(`/find/${encodeURIComponent(imdbId)}?external_source=imdb_id`, _fetch)
     tmdbLog('imdb find', imdbId, 'tv:', data?.tv_results?.length ?? 0, 'movie:', data?.movie_results?.length ?? 0)
     return parseTmdbId(data?.tv_results?.[0]?.id) ?? parseTmdbId(data?.movie_results?.[0]?.id)
-  })()
+  })().then(id => {
+    if (!id) findCache.delete(imdbId)
+    return id
+  })
   findCache.set(imdbId, request)
   return await request
 }
@@ -176,7 +201,10 @@ async function searchTmdbTvByTitles (titles: string[] | undefined, _fetch: typeo
         const accepted = results.find(isExact) ?? results.slice(0, 5).find(isFranchise)
         tmdbLog('title search', title, 'results:', results.length, 'accepted:', accepted?.id ?? null)
         return parseTmdbId(accepted?.id)
-      })()
+      })().then(id => {
+        if (!id) findCache.delete(cacheKey)
+        return id
+      })
       findCache.set(cacheKey, cached)
     }
     const id = await cached
@@ -225,7 +253,10 @@ export function fetchTmdbSeason (tmdbId: number, seasonNumber: number, _fetch: t
     const data = await tmdbFetchJson<TmdbSeasonResponse>(`/tv/${tmdbId}/season/${seasonNumber}`, _fetch)
     tmdbLog('season fetch', { tmdbId, seasonNumber, episodes: data?.episodes?.length ?? 0 })
     return data
-  })()
+  })().then(data => {
+    if (!data) seasonCache.delete(key)
+    return data
+  })
   seasonCache.set(key, request)
   return request
 }
@@ -241,7 +272,10 @@ function fetchTmdbTvSeasonNumbers (tmdbId: number, _fetch: typeof fetch) {
       .sort((a, b) => a - b)
     tmdbLog('tmdb tv seasons', { tmdbId, seasons })
     return seasons
-  })()
+  })().then(seasons => {
+    if (!seasons.length) tvSeasonsCache.delete(String(tmdbId))
+    return seasons
+  })
   tvSeasonsCache.set(String(tmdbId), request)
   return request
 }
@@ -259,12 +293,17 @@ function fetchTmdbLogoResult (tmdbId: number, _fetch: typeof fetch) {
   if (cached) return cached
 
   const request = (async () => {
-    const data = await tmdbFetchJson<TmdbImagesResponse>(`/tv/${tmdbId}/images?include_image_language=en,null`, _fetch)
+    let data = await tmdbFetchJson<TmdbImagesResponse>(`/tv/${tmdbId}/images?include_image_language=en,null`, _fetch)
+    // Movie IDs 404 on /tv — fall back to the movie images endpoint for the logo
+    data ??= await tmdbFetchJson<TmdbImagesResponse>(`/movie/${tmdbId}/images?include_image_language=en,null`, _fetch)
     const logos = (data?.logos ?? []).filter(logo => logo?.file_path)
     tmdbLog('logos', { tmdbId, count: logos.length })
     if (!logos.length) tmdbLog('no logos returned by tmdb images', { tmdbId })
     return { url: pickLogoUrl(logos), count: logos.length }
-  })()
+  })().then(result => {
+    if (!result.count) logoCache.delete(String(tmdbId))
+    return result
+  })
   logoCache.set(String(tmdbId), request)
   return request
 }
@@ -342,6 +381,7 @@ export async function enrichEpisodesWithTmdb (
 ): Promise<EpisodesResponse | null> {
   const hasApiKey = !!getTmdbApiKey()
   tmdbLog('enrich start', { anilistId, hasApiKey })
+  resetLastTmdbError()
   const dbg: TmdbDebugInfo = {
     hasApiKey,
     anilistId,
@@ -350,9 +390,12 @@ export async function enrichEpisodesWithTmdb (
     seasonsFetched: [],
     episodesMatched: 0,
     episodesTotal: 0,
-    logoCount: 0
+    logoCount: 0,
+    // AniZip /v1/episodes returning null must not abort enrichment: TMDB title
+    // search only needs AniList titles, so continue with an empty stub.
+    aniZipOk: episodesRes != null
   }
-  if (!episodesRes) return episodesRes
+  episodesRes ??= { episodes: {} }
   episodesRes.tmdbDebug = dbg
   if (!hasApiKey) {
     dbg.error = 'VITE_TMDB_API_KEY missing at build time'
@@ -375,7 +418,10 @@ export async function enrichEpisodesWithTmdb (
     dbg.source = resolved.source
     const tmdbId = resolved.tmdbId
     if (!tmdbId) {
-      dbg.error = 'could not resolve TMDB id from mappings/images/imdb/search'
+      const tmdbError = getLastTmdbError()
+      dbg.error = tmdbError
+        ? `${tmdbError}; could not resolve TMDB id from mappings/images/imdb/search`
+        : 'could not resolve TMDB id from mappings/images/imdb/search'
       // Still surface a series logo from the AniZip TMDB-images endpoint when possible
       const aniZipImages = await fetchAniZipTmdbImages(anilistId, _fetch)
       const fallbackLogo = pickLogoUrl(aniZipImages?.logos)
@@ -451,6 +497,13 @@ export async function enrichEpisodesWithTmdb (
     dbg.error = err instanceof Error ? err.message : String(err)
     tmdbWarn('tmdb enrichment failed, falling back to anizip data', err)
     debug('tmdb enrichment failed, falling back to anizip data', err)
+  }
+
+  // Surface TMDB HTTP/network failures when TMDB contributed nothing (no logo
+  // and no matched episodes) so they are not mistaken for empty results.
+  const tmdbError = getLastTmdbError()
+  if (tmdbError && !dbg.error && !episodesRes.logoUrl && dbg.episodesMatched === 0) {
+    dbg.error = tmdbError
   }
 
   return episodesRes
